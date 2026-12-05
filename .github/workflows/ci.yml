@@ -23,11 +23,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Pinned to the same patch version release.yml builds with, so CI exercises exactly
-      # the toolchain that produces the published binaries. Bump both together.
+      # the toolchain that produces the published binaries. Bump all three together (here, the
+      # `snapshot` job below, and release.yml).
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.4"
 
       - name: Check formatting
         run: |
@@ -139,7 +140,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.27.3"
+          go-version: "1.27.4"
 
       - name: Read the pinned GoReleaser version
         id: goreleaser

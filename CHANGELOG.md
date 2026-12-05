@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **CI and the release workflow now build with Go 1.27.4** (was 1.27.3), clearing
+  GO-2026-6859 in the standard library's `net/http`, which `govulncheck -scan module` was
+  failing the `build` job on. `go.mod` still declares the `go 1.26.0` floor. engram runs no
+  HTTP server and its own code imports no `net/http`, so the v0.7.0 binaries are not
+  expected to be affected; the next tagged release ships with Go 1.27.4.
+
 ## [0.7.0] - 2026-11-08
 
 ### Added
