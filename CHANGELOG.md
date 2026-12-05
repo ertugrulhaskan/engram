@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The landing page builds with Tailwind 4.3.5.** The stylesheet output is unchanged apart
+  from the version banner on its first line. `package.json` now asks for `^4.3.5` for both
+  Tailwind packages.
+
 ### Security
 - **CI and the release workflow now build with Go 1.27.4** (was 1.27.3), clearing
   GO-2026-6859 in the standard library's `net/http`, which `govulncheck -scan module` was
