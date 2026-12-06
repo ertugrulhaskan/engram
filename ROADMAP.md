@@ -207,12 +207,29 @@ are in scope where a fix needs them.
       the rollback after a rebase that drops our commit
 - [x] Fix the palette placeholder being cut off on terminals narrower than 43 columns
 
-**On hold:** the Charm v2 library upgrade (Bubble Tea, Bubbles, Lip Gloss, Glamour). Glamour
-v2 still drops the blockquote `│` bar when a quote wraps, the bug that took Glamour back to
-0.8 in `v0.6.1`, and a mixed build would ship two Lip Gloss versions. It restarts when a
-Glamour v2 release passes `TestBlockquoteKeepsBarWhenWrapped`. The upgrade itself is then
-more than a version bump: Lip Gloss v2 drops `ColorProfile()`, which the TUI's colour
-painting relies on, and Bubble Tea v2 renames the key message type every test uses.
+**On hold:** the Charm v2 library upgrade (Bubble Tea, Bubbles, Lip Gloss, Glamour).
+Glamour 1.0 and v2.1.0 mis-wrap a quote whose indent has a `│` bar (measured 2026-12-06;
+to reproduce, put a `│` IndentToken back in `glamourStyle`, bump Glamour and run
+`TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped`), the bug that took Glamour back to
+0.8 in `v0.6.1`. Quotes now draw with no bar in every theme (ENGR-60), so that no longer
+blocks it. A different width does: Glamour 1.0 wraps a plain paragraph about 4 columns
+narrower, and `TestParagraphWrapWidthIsPinned` fails on it until the layout compensates
+on purpose. A mixed build would still ship two Lip Gloss versions, so the
+four libraries move together. The upgrade itself is then more than a version bump: Lip
+Gloss v2 drops `ColorProfile()`, which the TUI's colour painting relies on, and Bubble
+Tea v2 renames the key message type every test uses.
+
+- [ ] Fix the preview cutting the last letters of some lines (ENGR-61). Glamour 0.8 adds
+      its 2-cell document margin on top of the wrap, and the viewport is exactly `wrap`
+      wide, so a full line loses its end (measured 2026-12-06: "sierra" shows as "sierr"
+      at wrap 40, "bravo" as "bra" at 88). The fix replaces `TestParagraphWrapWidthIsPinned`
+      with a test that every line fits the viewport
+- Known limit, not a planned fix: on very narrow terminals a nested quote sits flat with
+  its parent at wrap 10-13 and is ragged at 14-17; it is aligned from 18. The quote
+  indent is clamped once per document
+- Known limit, not a planned fix: a terminal that cannot show italic or colour shows a
+  quote as just its 4-cell indent, since the bar is gone. `NO_COLOR` changes nothing
+  here: the preview's escapes come from Glamour 0.8, which emits them regardless
 
 ---
 
