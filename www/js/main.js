@@ -10,6 +10,14 @@
     var base = ['text-neutral-600', 'dark:text-neutral-400', 'border-neutral-300', 'dark:border-neutral-700'];
     var ok = ['text-green-700', 'dark:text-green-400', 'border-green-600', 'dark:border-green-500'];
     function done() {
+      // One GA4 event per copy, with the install method only. consent.js sends it only
+      // if the visitor has accepted analytics, and never queues it otherwise.
+      var box = btn.closest('[data-install]');
+      var tab = box && box.querySelector('[data-install-tab][aria-pressed="true"]');
+      var method = tab && tab.getAttribute('data-method');
+      if (window.engramConsent && (method === 'homebrew' || method === 'go')) {
+        try { window.engramConsent.track('copy_install', { method: method }); } catch (e) { /* never block the button's feedback */ }
+      }
       btn.textContent = 'copied ✓';
       base.forEach(function (c) { btn.classList.remove(c); });
       ok.forEach(function (c) { btn.classList.add(c); });
@@ -210,42 +218,6 @@
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
-})();
-
-// --- cookie consent + Google Analytics (loads ONLY after opt-in) ---
-// Analytics cookies are non-essential, so gtag.js is not requested until the
-// visitor clicks Accept (and on later visits if they accepted before). Declining
-// never loads it. Choice is remembered in localStorage.
-(function () {
-  var GA_ID = 'G-V97M01VZNY';
-  var banner = document.getElementById('cookie-banner');
-  function get() { try { return localStorage.getItem('cookie-consent'); } catch (e) { return null; } }
-  function set(v) { try { localStorage.setItem('cookie-consent', v); } catch (e) {} }
-  // The banner is fixed to the bottom; reserve equal space on the body so it never
-  // overlaps the footer (re-measured on resize since it wraps on small screens).
-  function pad() { document.body.style.paddingBottom = (banner && !banner.classList.contains('hidden')) ? banner.offsetHeight + 'px' : ''; }
-  function show() { if (banner) { banner.classList.remove('hidden'); pad(); } }
-  function hide() { if (banner) banner.classList.add('hidden'); document.body.style.paddingBottom = ''; }
-  function loadGA() {
-    if (window.__gaLoaded) return;
-    window.__gaLoaded = true;
-    var s = document.createElement('script');
-    s.async = true;
-    s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
-    document.head.appendChild(s);
-    window.dataLayer = window.dataLayer || [];
-    window.gtag = function () { dataLayer.push(arguments); };
-    gtag('js', new Date());
-    gtag('config', GA_ID);
-  }
-  var choice = get();
-  if (choice === 'accepted') { loadGA(); }
-  else if (choice !== 'declined' && banner) { show(); }
-  var accept = document.getElementById('cookie-accept');
-  var decline = document.getElementById('cookie-decline');
-  if (accept) accept.addEventListener('click', function () { set('accepted'); hide(); loadGA(); });
-  if (decline) decline.addEventListener('click', function () { set('declined'); hide(); });
-  window.addEventListener('resize', pad);
 })();
 
 // --- install method switcher (Homebrew / Go tabs over one command box) ---

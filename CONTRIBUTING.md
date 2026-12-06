@@ -57,6 +57,7 @@ www/
         styles.css   # generated, committed
     js/
         main.js      # page behavior — plain classic deferred script, no modules/deps
+        consent.js   # cookie consent + Google Analytics, loaded by every page
 ```
 
 **Editing an inline `<script>` breaks the live site if you forget `_headers`.** The

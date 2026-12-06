@@ -50,7 +50,7 @@
 
 <main class="mx-auto max-w-3xl px-6 py-12">
   <h1 class="mb-2 font-mono text-3xl font-extrabold tracking-tight text-neutral-900 dark:text-white">Privacy Policy</h1>
-  <p class="mb-8 font-mono text-xs text-neutral-500 dark:text-neutral-400">Last updated: September 5, 2026</p>
+  <p class="mb-8 font-mono text-xs text-neutral-500 dark:text-neutral-400">Last updated: December 6, 2026</p>
 
   <p class="mb-6">This policy covers the website <b class="font-semibold text-neutral-900 dark:text-neutral-200">engram.im</b>. The engram <em>tool</em> is separate: it runs entirely on your own machine, reads and writes files under <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">~/.claude/</code>, and shares only over a git remote you control. It has no servers and sends none of your memories to us. This page is about the marketing site only.</p>
 
@@ -58,16 +58,20 @@
   <p class="mb-3">The site has no accounts, no sign-up, and no forms, so we don't ask you for any personal information. What is collected:</p>
   <ul class="mb-4 list-disc space-y-1.5 pl-6 text-neutral-700 dark:text-neutral-300">
     <li><b class="font-semibold text-neutral-900 dark:text-neutral-200">Cloudflare Web Analytics (always on, no cookies)</b>: our host counts page views at its edge and records the page path, the referring site, your country, and your browser, device type and operating system. Cloudflare states it <a class="text-blue-600 underline underline-offset-2 hover:text-blue-500 dark:text-blue-400" href="https://www.cloudflare.com/web-analytics/" rel="noopener" target="_blank">sets no cookies or local storage and does not fingerprint visitors</a> by IP address or user agent. The script is Cloudflare's, added to every page, and we see aggregate counts only.</li>
-    <li><b class="font-semibold text-neutral-900 dark:text-neutral-200">Google Analytics (only if you accept cookies)</b>: pages you view, approximate location (country/region), device and browser type, and the site that referred you. This is used solely to understand how the site is used.</li>
+    <li><b class="font-semibold text-neutral-900 dark:text-neutral-200">Google Analytics (only if you accept cookies)</b>: once you accept, Google Analytics 4 records the pages you view and the site that referred you, your approximate location (country/region) and your device and browser type. Its "enhanced measurement" is switched on for four things, so it also records: page changes made without a full reload (browser history changes), scrolling (one event per page, when you reach about 90% of it), clicks on links that leave the site, and file downloads. We add one event of our own, <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">copy_install</code>, sent when you copy the install command on the home page, with one value: the method you copied (<code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">homebrew</code> or <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">go</code>). Nothing else is sent with it. This is used solely to understand how the site is used. Google Signals is switched off.</li>
     <li><b class="font-semibold text-neutral-900 dark:text-neutral-200">Standard server logs</b>: our host (Cloudflare) may keep basic request logs (IP address, timestamp, user-agent) for security and operations, as most web servers do.</li>
   </ul>
 
   <h2 class="mb-2 mt-8 font-mono text-xl font-bold text-neutral-900 dark:text-neutral-200">Cookies &amp; consent</h2>
-  <p class="mb-3">Analytics cookies are <b class="font-semibold text-neutral-900 dark:text-neutral-200">off by default</b>. Google Analytics is not loaded and sets no cookies until you click <b class="font-semibold text-neutral-900 dark:text-neutral-200">Accept</b> in the cookie banner. If you click Decline, or ignore the banner, no analytics cookies are set. The Cloudflare page-view count sits outside the banner: it sets no cookie and stores nothing in your browser.</p>
-  <p class="mb-3">If you accept, Google Analytics sets cookies (e.g. <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">_ga</code>, <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">_ga_*</code>) to distinguish visitors. You can withdraw consent at any time by clearing this site's cookies and local storage in your browser, and you'll be asked again on your next visit.</p>
+  <p class="mb-3">Analytics cookies are <b class="font-semibold text-neutral-900 dark:text-neutral-200">off by default</b>. Google Analytics is not loaded and sets no cookies until you click <b class="font-semibold text-neutral-900 dark:text-neutral-200">Accept</b> in the cookie banner. If you click Decline, or ignore the banner, no analytics cookies are set and nothing is sent to Google. The Cloudflare page-view count sits outside the banner: it sets no cookie and stores nothing in your browser.</p>
+  <p class="mb-3">If you accept, Google Analytics sets two cookies to tell visitors apart: <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">_ga</code> and <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">_ga_*</code>. Google gives them a lifetime of up to 2 years, and your browser may shorten that.</p>
+  <p class="mb-3">The site itself keeps one item in your browser's local storage, <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">cookie-consent</code>: your choice and the date you made it. It is not a cookie and is never sent to us. We ask again after 6 months. If you pick a light or dark theme, the site also saves that choice in local storage as <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">theme</code>; if you leave the theme on "system", nothing is saved for it.</p>
+  <p class="mb-3"><b class="font-semibold text-neutral-900 dark:text-neutral-200">Changing your mind.</b> Use <b class="font-semibold text-neutral-900 dark:text-neutral-200">Cookie settings</b> in the footer of any page to open the banner again. Choosing Decline stops Google Analytics at once: nothing more is sent, the <code class="rounded bg-neutral-200 px-1 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300">_ga</code> cookies are deleted from this site, and other open tabs of the site stop too. Choosing Accept again turns it back on. Declining does not delete data Google already holds; see Retention below.</p>
+  <h2 class="mb-2 mt-8 font-mono text-xl font-bold text-neutral-900 dark:text-neutral-200">Retention</h2>
+  <p class="mb-3">Google Analytics keeps event and user data for 14 months. That clock restarts each time the same browser visits the site while you have accepted. Data tied to your browser's ID is deleted 14 months after your last visit; the aggregated totals in our reports, which no longer point to a browser, are kept longer.</p>
 
   <h2 class="mb-2 mt-8 font-mono text-xl font-bold text-neutral-900 dark:text-neutral-200">Legal basis</h2>
-  <p class="mb-3">For visitors in the EU/UK, our legal basis for Google Analytics is your <b class="font-semibold text-neutral-900 dark:text-neutral-200">consent</b> (GDPR Art. 6(1)(a) and the ePrivacy/PECR cookie rules). Consent is optional and can be withdrawn as described above. For the cookieless page-view count it is our <b class="font-semibold text-neutral-900 dark:text-neutral-200">legitimate interest</b> (GDPR Art. 6(1)(f)) in knowing whether the site is used, with nothing stored on your device.</p>
+  <p class="mb-3">For visitors in the EU/UK, our legal basis for Google Analytics is your <b class="font-semibold text-neutral-900 dark:text-neutral-200">consent</b> (GDPR Art. 6(1)(a) and the ePrivacy/PECR cookie rules). Consent is optional and can be withdrawn at any time with Cookie settings, as described above. For the cookieless page-view count it is our <b class="font-semibold text-neutral-900 dark:text-neutral-200">legitimate interest</b> (GDPR Art. 6(1)(f)) in knowing whether the site is used, with nothing stored on your device.</p>
 
   <h2 class="mb-2 mt-8 font-mono text-xl font-bold text-neutral-900 dark:text-neutral-200">Third parties</h2>
   <ul class="mb-4 list-disc space-y-1.5 pl-6 text-neutral-700 dark:text-neutral-300">
@@ -77,7 +81,7 @@
   <p class="mb-3">We don't sell your data, and we don't share it beyond these processors.</p>
 
   <h2 class="mb-2 mt-8 font-mono text-xl font-bold text-neutral-900 dark:text-neutral-200">Your rights</h2>
-  <p class="mb-3">Depending on where you live (e.g. under GDPR or California's CCPA/CPRA), you may have the right to access, correct, or delete your data, and to opt out. The site collects only anonymous-ish analytics and no account data: declining or clearing cookies stops Google Analytics, and the page-view count is aggregate, so there is no per-visitor record in it to access or delete. For any request, contact us below.</p>
+  <p class="mb-3">Depending on where you live (e.g. under GDPR or California's CCPA/CPRA), you may have the right to access, correct, or delete your data, and to opt out. The site collects only anonymous-ish analytics and no account data: choosing Decline in Cookie settings stops Google Analytics. Clearing only your cookies does not, because your choice is kept in local storage; clear this site's local storage too and you will be asked again. Google's analytics data is not tied to a name or email, so we cannot look up one visitor in it; the page-view count is aggregate. For any request, contact us below.</p>
 
   <h2 class="mb-2 mt-8 font-mono text-xl font-bold text-neutral-900 dark:text-neutral-200">Changes</h2>
   <p class="mb-3">We may update this policy as the site changes; the "last updated" date above will reflect any revision.</p>
@@ -92,9 +96,22 @@
     <span>
       <a class="ml-5 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-200" href="/">Home</a>
       <a class="ml-5 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-200" href="https://github.com/ertugrulhaskan/engram">GitHub</a>
+      <button type="button" data-cookie-settings class="hidden cursor-pointer ml-5 text-neutral-600 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200">Cookie settings</button>
     </span>
   </div>
 </footer>
 
+<!-- cookie consent (Google Analytics loads only after Accept; re-opened from the footer's Cookie settings) -->
+<div id="cookie-banner" role="region" aria-label="Cookie settings" class="fixed inset-x-0 bottom-0 z-50 hidden border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/95">
+  <div class="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-4 text-sm text-neutral-700 sm:flex-row sm:items-center sm:justify-between dark:text-neutral-300">
+    <p class="max-w-2xl"><b class="font-semibold text-neutral-900 dark:text-neutral-200">Google Analytics</b> sets two cookies (<code class="font-mono text-xs">_ga</code>, <code class="font-mono text-xs">_ga_*</code>) only if you accept. It then counts page views and interactions such as scrolling and outbound link clicks, and which install command you copy (Homebrew or Go). Declining sets no analytics cookies. We keep your choice in this browser for 6 months, and you can change it any time with Cookie settings in the footer. Details: <a class="underline decoration-neutral-400 underline-offset-2 hover:text-neutral-900 dark:hover:text-neutral-100" href="/privacy">Privacy Policy</a>.</p>
+    <div class="flex flex-none gap-2">
+      <button type="button" id="cookie-decline" class="cursor-pointer rounded-lg border border-neutral-300 px-4 py-2 text-neutral-700 hover:border-neutral-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-600">Decline</button>
+      <button type="button" id="cookie-accept" class="cursor-pointer rounded-lg border border-neutral-400 px-4 py-2 font-medium text-neutral-900 hover:border-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-500 dark:text-neutral-100 dark:hover:border-neutral-300">Accept</button>
+    </div>
+  </div>
+</div>
+
+<script src="/js/consent.js" defer></script>
 </body>
 </html>
