@@ -1098,7 +1098,7 @@ says that instead of rendering an empty diff.
   dropped. Note Pages serves pages
   extensionless and 308-redirects `/x.html` → `/x`, so links, canonicals and the
   sitemap use `/privacy`, not `/privacy.html`. Google Analytics is loaded **only after cookie consent** (see the
-  banner in `index.html` + `main.js`); the [Privacy Policy](../www/privacy.html) is
+  banner in each page + `www/js/consent.js`, which also handles withdrawal, the 6-month re-ask and the `copy_install` event); the [Privacy Policy](../www/privacy.html) is
   `www/privacy.html`. `www/404.html` is the not-found page: without it Pages answers an
   unknown path with the home page and a 200, which is wrong for both a reader and a
   crawler. It carries `noindex` and is deliberately absent from the sitemap.

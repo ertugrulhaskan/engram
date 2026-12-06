@@ -10,7 +10,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Visitors can withdraw analytics consent on the site.** A "Cookie settings" link in the
+  footer of the home, privacy and 404 pages re-opens the banner. Decline stops Google
+  Analytics at once (`ga-disable-G-V97M01VZNY`), deletes `_ga` and `_ga_*` on the host and
+  each parent domain, and does the same in other open tabs; Accept after a decline turns it
+  back on. The consent code moved from `main.js` to `www/js/consent.js`.
+- **The saved choice now expires after 6 months.** It is stored in `localStorage` as JSON
+  with its date; an older, unreadable or future-dated value, including the previous plain
+  `accepted`/`declined` string, counts as undecided, so every visitor is asked once more.
+- **A `copy_install` GA4 event** with one parameter, `method` (`homebrew` or `go`), is sent
+  when the install command is copied, only while consent is accepted; it is never queued.
+
 ### Changed
+- **The banner and `privacy.html` now state what the site sets and measures:** the two GA
+  cookies, the four enhanced-measurement events (page views including history changes,
+  scrolls, outbound clicks, file downloads), `copy_install`, Google Signals off, 14-month
+  retention, the `cookie-consent` and `theme` local-storage items, and how to withdraw.
+  Policy date moved to December 6, 2026. With consent given, GA now also runs on
+  `/privacy` and the 404 page, which carry the banner.
 - **The landing page builds with Tailwind 4.3.5.** The stylesheet output is unchanged apart
   from the version banner on its first line. `package.json` now asks for `^4.3.5` for both
   Tailwind packages.

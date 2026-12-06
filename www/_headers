@@ -43,7 +43,7 @@
 #                                  a hedge in case Cloudflare moves that endpoint back
 #                                  off-origin, and can be dropped without breaking
 #                                  anything.
-#   www.googletagmanager.com       gtag.js, requested by js/main.js only after the
+#   www.googletagmanager.com       gtag.js, requested by js/consent.js only after the
 #                                  visitor accepts cookies. Before that it never loads.
 #   *.google-analytics.com,        where GA4 sends measurement hits once loaded.
 #   *.analytics.google.com

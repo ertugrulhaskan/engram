@@ -70,7 +70,7 @@
   })();
 </script>
 <link rel="stylesheet" href="css/styles.css" />
-<!-- Google Analytics loads only after cookie consent; see js/main.js -->
+<!-- Google Analytics loads only after cookie consent; see js/consent.js -->
 </head>
 <body class="bg-white text-neutral-800 font-sans leading-relaxed antialiased dark:bg-neutral-950 dark:text-neutral-300">
 
@@ -147,8 +147,8 @@
     <p class="mx-auto mb-6 max-w-xl text-[0.9375rem] text-balance text-neutral-600 md:mb-7 md:text-lg dark:text-neutral-400">Claude Code writes memories to disk, one folder per project. engram puts them all in one fast TUI and shares the best with your team over plain git.</p>
     <div class="mx-auto w-full max-w-xl" data-install>
       <div data-js-only role="group" aria-label="Install method" class="mb-2.5 flex justify-center gap-1.5 font-mono text-xs">
-        <button type="button" data-install-tab aria-pressed="true" data-cmd="brew install ertugrulhaskan/tap/engram" class="cursor-pointer rounded-md bg-neutral-200 px-3 py-1 text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-800 dark:text-neutral-200">Homebrew</button>
-        <button type="button" data-install-tab aria-pressed="false" data-cmd="go install github.com/ertugrulhaskan/engram@latest" class="cursor-pointer rounded-md px-3 py-1 text-neutral-500 hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200">Go</button>
+        <button type="button" data-install-tab data-method="homebrew" aria-pressed="true" data-cmd="brew install ertugrulhaskan/tap/engram" class="cursor-pointer rounded-md bg-neutral-200 px-3 py-1 text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-800 dark:text-neutral-200">Homebrew</button>
+        <button type="button" data-install-tab data-method="go" aria-pressed="false" data-cmd="go install github.com/ertugrulhaskan/engram@latest" class="cursor-pointer rounded-md px-3 py-1 text-neutral-500 hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200">Go</button>
       </div>
       <div class="flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-100 py-3 pl-5 pr-3 text-left font-mono text-sm dark:border-neutral-700 dark:bg-neutral-900">
         <div class="flex min-w-0 flex-1 items-baseline gap-3"><span class="select-none text-green-700 dark:text-green-500" aria-hidden="true">$</span>
@@ -519,8 +519,8 @@
     <p class="mb-7 text-neutral-600 dark:text-neutral-400">One binary. No engram service. No signup. Yours today, your team as soon as you promote.</p>
     <div class="mx-auto w-full max-w-xl" data-install>
       <div data-js-only role="group" aria-label="Install method" class="mb-2.5 flex justify-center gap-1.5 font-mono text-xs">
-        <button type="button" data-install-tab aria-pressed="true" data-cmd="brew install ertugrulhaskan/tap/engram" class="cursor-pointer rounded-md bg-neutral-200 px-3 py-1 text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-800 dark:text-neutral-200">Homebrew</button>
-        <button type="button" data-install-tab aria-pressed="false" data-cmd="go install github.com/ertugrulhaskan/engram@latest" class="cursor-pointer rounded-md px-3 py-1 text-neutral-500 hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200">Go</button>
+        <button type="button" data-install-tab data-method="homebrew" aria-pressed="true" data-cmd="brew install ertugrulhaskan/tap/engram" class="cursor-pointer rounded-md bg-neutral-200 px-3 py-1 text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-800 dark:text-neutral-200">Homebrew</button>
+        <button type="button" data-install-tab data-method="go" aria-pressed="false" data-cmd="go install github.com/ertugrulhaskan/engram@latest" class="cursor-pointer rounded-md px-3 py-1 text-neutral-500 hover:text-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200">Go</button>
       </div>
       <div class="flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-100 py-3 pl-5 pr-3 text-left font-mono text-sm dark:border-neutral-700 dark:bg-neutral-900">
         <div class="flex min-w-0 flex-1 items-baseline gap-3"><span class="select-none text-green-700 dark:text-green-500" aria-hidden="true">$</span>
@@ -542,15 +542,16 @@
       <a class="ml-5 inline-block py-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200" href="https://github.com/ertugrulhaskan/engram/blob/main/LICENSE">License</a>
       <a class="ml-5 inline-block py-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200" href="#faq">FAQ</a>
       <a class="ml-5 inline-block py-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200" href="privacy">Privacy</a>
+      <button type="button" data-cookie-settings class="hidden cursor-pointer ml-5 py-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-neutral-400 dark:hover:text-neutral-200">Cookie settings</button>
     </span>
   </div>
   <div class="mx-auto mt-3 max-w-5xl px-6 text-xs text-neutral-500 dark:text-neutral-400">Open source under the MIT License, provided “as is” with no warranty.</div>
 </footer>
 
-<!-- cookie consent (Google Analytics loads only after Accept) -->
-<div id="cookie-banner" class="fixed inset-x-0 bottom-0 z-50 hidden border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/95">
+<!-- cookie consent (Google Analytics loads only after Accept; re-opened from the footer's Cookie settings) -->
+<div id="cookie-banner" role="region" aria-label="Cookie settings" class="fixed inset-x-0 bottom-0 z-50 hidden border-t border-neutral-200 bg-white/95 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/95">
   <div class="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-4 text-sm text-neutral-700 sm:flex-row sm:items-center sm:justify-between dark:text-neutral-300">
-    <p class="max-w-2xl"><b class="font-semibold text-neutral-900 dark:text-neutral-200">Google Analytics</b> cookies help us see how the site is used, but only if you agree. See the <a class="underline decoration-neutral-400 underline-offset-2 hover:text-neutral-900 dark:hover:text-neutral-100" href="privacy">Privacy Policy</a>.</p>
+    <p class="max-w-2xl"><b class="font-semibold text-neutral-900 dark:text-neutral-200">Google Analytics</b> sets two cookies (<code class="font-mono text-xs">_ga</code>, <code class="font-mono text-xs">_ga_*</code>) only if you accept. It then counts page views and interactions such as scrolling and outbound link clicks, and which install command you copy (Homebrew or Go). Declining sets no analytics cookies. We keep your choice in this browser for 6 months, and you can change it any time with Cookie settings in the footer. Details: <a class="underline decoration-neutral-400 underline-offset-2 hover:text-neutral-900 dark:hover:text-neutral-100" href="privacy">Privacy Policy</a>.</p>
     <div class="flex flex-none gap-2">
       <button type="button" id="cookie-decline" class="cursor-pointer rounded-lg border border-neutral-300 px-4 py-2 text-neutral-700 hover:border-neutral-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-600">Decline</button>
       <button type="button" id="cookie-accept" class="cursor-pointer rounded-lg border border-neutral-400 px-4 py-2 font-medium text-neutral-900 hover:border-neutral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-500 dark:text-neutral-100 dark:hover:border-neutral-300">Accept</button>
@@ -558,6 +559,7 @@
   </div>
 </div>
 
+<script src="js/consent.js" defer></script>
 <script src="js/main.js" defer></script>
 </body>
 </html>
