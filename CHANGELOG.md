@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the install command is copied, only while consent is accepted; it is never queued.
 
 ### Changed
+- **Blockquotes in the preview share one shape in every theme:** no `│` bar, a four-space
+  indent, italic, dim text. A quote in a list now sits deeper than the list text. In
+  Paperback and CRT, emphasis inside a quote no longer stands out (bold still does), and a
+  heading and link text in a quote are italic too (inline code stays upright). Midnight's
+  quotes change from yellow to its dim colour; its emphasis, code, links and list text
+  inside a quote keep their colours. Quote text starts 2 columns further right than
+  before, so quotes wrap earlier. Other Markdown keeps its look.
 - **The banner and `privacy.html` now state what the site sets and measures:** the two GA
   cookies, the four enhanced-measurement events (page views including history changes,
   scrolls, outbound clicks, file downloads), `copy_install`, Google Signals off, 14-month
