@@ -31,11 +31,14 @@ updates:
   # (TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped, internal/tui/quote_wrap_test.go).
   # A grouped PR here will offer Glamour 1.0 again. The quote test passed on it, but a
   # plain paragraph wrapped 4 columns narrower (observed when the tests were run on
-  # Glamour 1.0.0 on 2026-12-06). TestParagraphWrapWidthIsPinned (internal/tui/
-  # wrap_width_test.go) pins that width, so a Glamour 1.0 bump goes red until ENGR-43
-  # compensates in the layout on purpose. If it goes red on a 0.8.x patch, re-measure and
-  # update its table: it guards the 1.0 width change, it is not a reason to reject a
-  # patch. ENGR-43 moves all four Charm libraries to v2.
+  # Glamour 1.0.0 on 2026-12-06). TestPreviewLinesFitViewport (internal/tui/
+  # wrap_fit_test.go) checks that every preview line fits the viewport without
+  # stopping short, so a Glamour 1.0 bump goes red until ENGR-43 compensates in the
+  # layout on purpose (glamourWrap, internal/tui/layout.go, takes Glamour 0.8's
+  # uncounted document margin off the viewport width, and caps the reading column).
+  # If it goes red on a 0.8.x patch, look at what the patch changed in the wrap: it
+  # guards the width change, it is not a reason to reject a patch. ENGR-43 moves all
+  # four Charm libraries to v2.
   # (Still no `ignore:`, for the reason above.)
   - package-ecosystem: "gomod"
     directory: "/"

@@ -19,14 +19,10 @@ import (
 // give it no quote override.
 func quoteDocMargin(t *testing.T, th Theme) int {
 	t.Helper()
-	cfg, ok := styles.DefaultStyles[th.Glamour]
-	if !ok {
+	if _, ok := styles.DefaultStyles[th.Glamour]; !ok {
 		t.Fatalf("theme %s uses Glamour style %q, which is not a standard style, so glamourStyle gives it no quote override", th.Name, th.Glamour)
 	}
-	if cfg.Document.Margin == nil {
-		return 0
-	}
-	return int(*cfg.Document.Margin)
+	return docMargin(th)
 }
 
 // A wrapped blockquote must keep every line at the same indent, with no │ bar.
@@ -40,11 +36,12 @@ func quoteDocMargin(t *testing.T, th Theme) int {
 // spilled word would break. The rest of the suite passes on 1.0, so this test
 // is what makes a bad bump fail CI.
 //
-// It drives the real buildRenderer in every theme, at every wrap width from
-// the narrowest that can hold the quote's longest word beside the indent up to
-// maxReadCols. The quotes are plain prose on purpose: Glamour 0.8 itself
-// mishandles links in a wrapped quote, so a link sample would fail on the
-// version engram ships.
+// It drives the real buildRenderer in every theme, at every viewport width from the
+// narrowest whose Glamour wrap (glamourW, the viewport minus the document margin) can
+// hold the quote's longest word beside the indent, up to past where the reading column
+// is capped (maxReadCols + margin), so Glamour wraps 87 and 88 are swept too. The quotes
+// are plain prose on purpose: Glamour 0.8 itself mishandles links in a wrapped quote,
+// so a link sample would fail on the version engram ships.
 func TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	quotes := map[string]string{
@@ -66,24 +63,26 @@ func TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped(t *testing.T) {
 
 		for ti, th := range themes {
 			margin := quoteDocMargin(t, th)
-			minWrap := longest + quoteIndent + 2*margin // word + quote indent + document margins
-			for wrap := minWrap; wrap <= maxReadCols; wrap++ {
+			// Glamour's wrap must hold word + quote indent + both document margins, and
+			// the viewport is the margin wider than Glamour's wrap (ENGR-61).
+			minVW := longest + quoteIndent + 2*margin + margin
+			for vw := minVW; vw <= maxReadCols+margin+4; vw++ {
 				m := base
 				m.themeIdx = ti
-				m.previewW = wrap + 2*previewPad
+				m.previewW = vw + 2*previewPad
 				m.renderer = nil
 				m.buildRenderer()
 				if m.renderer == nil {
-					t.Fatalf("%s: no renderer at wrap %d", th.Name, wrap)
+					t.Fatalf("%s: no renderer at viewport %d", th.Name, vw)
 				}
 				out, err := m.renderer.Render(md)
 				if err != nil {
-					t.Fatalf("%s %s wrap %d: %v", name, th.Name, wrap, err)
+					t.Fatalf("%s %s viewport %d: %v", name, th.Name, vw, err)
 				}
 				// Every quote line must start at exactly margin+quoteIndent and carry
 				// no bar in any theme. A word spilled by the Glamour 1.0 bug starts
-				// further left, so the indent check catches it. minWrap is at least
-				// 13 here (the shortest longest word is 5 cells), above
+				// further left, so the indent check catches it. Glamour's wrap is at least
+				// 13 here (the shortest longest word is 5 cells), 3 above
 				// quoteMinWrap(margin) = 10, so the narrow-width clamp never applies
 				// in this sweep; TestQuoteIndentClampedWhenNarrow covers it.
 				indent := margin + quoteIndent
@@ -96,14 +95,14 @@ func TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped(t *testing.T) {
 					seen++
 					in := len(ln) - len(strings.TrimLeft(ln, " "))
 					if in != indent {
-						t.Errorf("%s, %s wrap %d: quote line at indent %d, want %d: %q", name, th.Name, wrap, in, indent, txt)
+						t.Errorf("%s, %s viewport %d: quote line at indent %d, want %d: %q", name, th.Name, vw, in, indent, txt)
 					}
 					if !quoteLineHasNoBar(ln) {
-						t.Errorf("%s, %s wrap %d: quote line starts with a bar: %q", name, th.Name, wrap, ln)
+						t.Errorf("%s, %s viewport %d: quote line starts with a bar: %q", name, th.Name, vw, ln)
 					}
 				}
 				if seen == 0 {
-					t.Errorf("%s, %s wrap %d: no quote lines", name, th.Name, wrap)
+					t.Errorf("%s, %s viewport %d: no quote lines", name, th.Name, vw)
 				}
 			}
 		}
@@ -506,9 +505,9 @@ func TestQuoteIndentClampedWhenNarrow(t *testing.T) {
 	for ti, th := range themes {
 		margin := quoteDocMargin(t, th)
 		// Measured on Glamour 0.8: a nested quote is aligned and quoteIndent deeper
-		// than its parent from this wrap up (see glamourStyle's known limit).
+		// than its parent from this glamourW up (see glamourStyle's known limit).
 		nestedMin := quoteMinWrap(margin) + 2*quoteIndent
-		for pw := 1; pw <= nestedMin+2*previewPad+6; pw++ {
+		for pw := 1; pw <= nestedMin+margin+2*previewPad+6; pw++ {
 			m := base
 			m.themeIdx = ti
 			m.previewW = pw
@@ -517,20 +516,20 @@ func TestQuoteIndentClampedWhenNarrow(t *testing.T) {
 			if m.renderer == nil {
 				t.Fatalf("%s: no renderer at previewW %d", th.Name, pw)
 			}
-			wrap := previewWrap(pw)
-			eff := 0 // the indent glamourStyle applies at this width
-			if wrap >= quoteMinWrap(margin) {
+			glamourW := glamourWrap(th, viewportWidth(pw)) // the width Glamour wraps at, which the clamp is decided on
+			eff := 0                                       // the indent glamourStyle applies at this width
+			if glamourW >= quoteMinWrap(margin) {
 				eff = quoteIndent
 			}
 			for _, md := range quotes {
 				// A word wider than the line overflows it whatever the indent
-				// (the wrap sweep above starts where the longest word fits), so
+				// (the glamourW sweep above starts where the longest word fits), so
 				// only check a quote whose longest word fits.
 				longest := 0
 				for _, w := range strings.Fields(strings.ReplaceAll(md, ">", " ")) {
 					longest = max(longest, lipgloss.Width(w))
 				}
-				if longest > wrap-2*margin-eff {
+				if longest > glamourW-2*margin-eff {
 					continue
 				}
 				out, err := m.renderer.Render(md)
@@ -547,19 +546,19 @@ func TestQuoteIndentClampedWhenNarrow(t *testing.T) {
 						indent = in
 					}
 					if in != indent {
-						t.Errorf("%s previewW %d (wrap %d): ragged quote, line at %d want %d: %q", th.Name, pw, wrap, in, indent, ln)
+						t.Errorf("%s previewW %d (glamourW %d): ragged quote, line at %d want %d: %q", th.Name, pw, glamourW, in, indent, ln)
 					}
 					if !quoteLineHasNoBar(ln) {
 						t.Errorf("%s previewW %d: quote line has a bar: %q", th.Name, pw, ln)
 					}
 				}
-				if wrap >= quoteMinWrap(margin) && indent != margin+quoteIndent {
-					t.Errorf("%s previewW %d (wrap %d): indent %d, want %d", th.Name, pw, wrap, indent, margin+quoteIndent)
+				if glamourW >= quoteMinWrap(margin) && indent != margin+quoteIndent {
+					t.Errorf("%s previewW %d (glamourW %d): indent %d, want %d", th.Name, pw, glamourW, indent, margin+quoteIndent)
 				}
 			}
 			// A nested quote: the outer quote's lines stay aligned with no bar at
 			// every width; the inner quote is quoteIndent deeper from nestedMin up.
-			if wrap >= quoteMinWrap(margin) {
+			if glamourW >= quoteMinWrap(margin) {
 				out, err := m.renderer.Render(nested)
 				if err != nil {
 					t.Fatal(err)
@@ -580,13 +579,13 @@ func TestQuoteIndentClampedWhenNarrow(t *testing.T) {
 				}
 				for _, ln := range outer {
 					if quoteLead(ln) != margin+quoteIndent {
-						t.Errorf("%s previewW %d (wrap %d): outer line at %d, want %d: %q", th.Name, pw, wrap, quoteLead(ln), margin+quoteIndent, ln)
+						t.Errorf("%s previewW %d (glamourW %d): outer line at %d, want %d: %q", th.Name, pw, glamourW, quoteLead(ln), margin+quoteIndent, ln)
 					}
 				}
-				if wrap >= nestedMin {
+				if glamourW >= nestedMin {
 					for _, ln := range inner {
 						if quoteLead(ln) != margin+2*quoteIndent {
-							t.Errorf("%s previewW %d (wrap %d): inner line at %d, want %d (outer + quoteIndent): %q", th.Name, pw, wrap, quoteLead(ln), margin+2*quoteIndent, ln)
+							t.Errorf("%s previewW %d (glamourW %d): inner line at %d, want %d (outer + quoteIndent): %q", th.Name, pw, glamourW, quoteLead(ln), margin+2*quoteIndent, ln)
 						}
 					}
 				}

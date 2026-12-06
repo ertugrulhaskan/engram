@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the version banner on its first line. `package.json` now asks for `^4.3.5` for both
   Tailwind packages.
 
+### Fixed
+- **Wrapped text in the preview no longer loses its last letters.** Glamour 0.8 adds its
+  2-cell document margin without counting it in the word wrap, so a full line could be up
+  to 2 cells wider than the preview and lose its end ("sierra" showed as "sierr" in a
+  preview pane 44 cells wide, "bravo" as "bra" in one 92 wide). Lines now wrap 2 cells
+  earlier where they were cut. In a pane 94 or more cells wide, where the preview already
+  held a full line, nothing changes. Text with no break points is still cut at the edge: a
+  long URL or link, CJK text without spaces, a long code line, a long inline code span.
+
 ### Security
 - **CI and the release workflow now build with Go 1.27.4** (was 1.27.3), clearing
   GO-2026-6859 in the standard library's `net/http`, which `govulncheck -scan module` was
