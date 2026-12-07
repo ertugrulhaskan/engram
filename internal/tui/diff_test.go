@@ -144,7 +144,7 @@ func TestResolveModalRendersDiff(t *testing.T) {
 		{op: diffYours, text: "wrap it in a transaction"},
 		{op: diffTheirs, text: "wrap it, and keep a down step"},
 	}
-	out := m.View()
+	out := m.View().Content
 	for _, want := range []string{
 		"resolve — both sides moved",
 		"− yours · + the team store",
@@ -161,7 +161,7 @@ func TestResolveModalRendersDiff(t *testing.T) {
 
 	// Identical sides say so instead of showing an empty diff.
 	m.resolveRows, m.resolveSame = nil, resolveIdentical
-	if out := m.View(); !strings.Contains(out, "only the sync anchor differs") {
+	if out := m.View().Content; !strings.Contains(out, "only the sync anchor differs") {
 		t.Errorf("identical sides should say so:\n%s", out)
 	}
 }
@@ -210,7 +210,7 @@ func TestCapDiffTailIsNotCalledUnchanged(t *testing.T) {
 	if last := m.resolveRows[len(m.resolveRows)-1]; last.op != diffMore {
 		t.Fatalf("last row op = %v, want diffMore", last.op)
 	}
-	out := m.View()
+	out := m.View().Content
 	if strings.Contains(out, "unchanged line") {
 		t.Errorf("a capped diff must not claim the hidden tail is unchanged:\n%s", out)
 	}

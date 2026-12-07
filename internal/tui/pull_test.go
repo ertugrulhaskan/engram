@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/memory"
 	"github.com/ertugrulhaskan/engram/internal/team"
@@ -48,7 +48,7 @@ func TestApplyPullUsesTheConfirmedTargets(t *testing.T) {
 		t.Fatalf("pullTargets = %+v, want the plan's targets %+v", got.pullTargets, want)
 	}
 	// esc forgets them: a later y can only follow a fresh plan.
-	tm, _ = got.updatePullConfirm(tea.KeyMsg{Type: tea.KeyEsc})
+	tm, _ = got.updatePullConfirm(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if tm.(Model).pullTargets != nil {
 		t.Errorf("pullTargets survived esc; a cancelled plan must not be applied later")
 	}

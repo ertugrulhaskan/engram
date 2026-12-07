@@ -42,6 +42,14 @@ func Withdraw(memPath string) (pushed bool, err error) {
 	if !ok || meta.Scope != "team" || meta.ID == "" {
 		return false, fmt.Errorf("this memory isn't shared with the team")
 	}
+	// An id the ledger cannot record on one line is refused here, before the sync
+	// below touches the network: the tombstone is what carries a withdrawal to
+	// teammates, and written as it is the id could add ledger lines of its own
+	// (see addWithdrawn). The id comes from the file, which a teammate may have
+	// written.
+	if !ledgerID(meta.ID) {
+		return false, fmt.Errorf("can't withdraw — this memory's engram id can't be written on one line of %s (it is empty, starts with #, or holds a space, a line break or a control character)", withdrawnLedger)
+	}
 
 	// Owner guardrail: only the promoter can withdraw. Fails open when either side
 	// is unknown — engram can't prove non-ownership, and refusing to withdraw your

@@ -232,6 +232,41 @@ func TestWithdrawRefusesWithASymlinkedLedger(t *testing.T) {
 	}
 }
 
+// An engram id is read from the file, which a teammate may have written. One with
+// a line break in it would add a ledger line of its own, a tombstone for whatever
+// id follows the break, so the withdraw is refused before the store is touched.
+func TestWithdrawRefusesAnIDTheLedgerCannotHold(t *testing.T) {
+	root, bare, writeMem := batchStore(t)
+	mine := writeMem("mine.md", "body")
+	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, _ := memory.ReadEngram(string(raw))
+	meta.ID += "\nVICTIM"
+	stamped, err := memory.WriteEngram(string(raw), meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mine, []byte(stamped), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Withdraw(mine); err == nil || !strings.Contains(err.Error(), "engram id") {
+		t.Fatalf("Withdraw error = %v, want a refusal naming the engram id", err)
+	}
+	store, _ := Dir()
+	if readWithdrawn(store)["VICTIM"] {
+		t.Error("the id's second line became a tombstone")
+	}
+	if !remoteHas(t, root, bare, "projects/github.com/acme/app/mine.md") || scopeOf(t, mine) != "team" {
+		t.Error("a refused withdraw still changed the store or the local memory")
+	}
+}
+
 // A1: when the rebase itself conflicts, engram aborts it, leaves the store
 // clone clean, and says the store diverged — not that the credentials failed.
 func TestPushConflictReportsDivergedAndLeavesStoreClean(t *testing.T) {

@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -70,7 +69,7 @@ func TestSyncPillBracketed(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := syncedModel(team.StateIncoming, map[int]team.SyncState{1: team.StateDiffers})
 
-	plain := ansi.Strip(m.View())
+	plain := ansi.Strip(m.View().Content)
 	for _, want := range []string{"[behind]", "[unknown]", "[global]"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("frame missing %q", want)
@@ -94,7 +93,7 @@ func TestSyncPillBracketed(t *testing.T) {
 		}
 	}
 	if testing.Verbose() {
-		fmt.Printf("\n========== sync pills (behind + unknown) ==========\n%s\n", m.View())
+		fmt.Printf("\n========== sync pills (behind + unknown) ==========\n%s\n", m.View().Content)
 	}
 }
 
@@ -126,7 +125,7 @@ func TestSyncStripPerState(t *testing.T) {
 			nil},
 	}
 	for _, c := range cases {
-		plain := ansi.Strip(actionModel(c.state, c.project).View())
+		plain := ansi.Strip(actionModel(c.state, c.project).View().Content)
 		for _, w := range c.want {
 			if !strings.Contains(plain, w) {
 				t.Errorf("%s: frame missing %q", c.name, w)
@@ -139,7 +138,7 @@ func TestSyncStripPerState(t *testing.T) {
 		}
 	}
 	// Personal rows get no band at all.
-	plain := ansi.Strip(actionModel(team.StateNone, "").View())
+	plain := ansi.Strip(actionModel(team.StateNone, "").View().Content)
 	if strings.Contains(plain, "In sync") || strings.Contains(plain, "you ▬▬▬") {
 		t.Error("personal row rendered a sync strip")
 	}
@@ -157,14 +156,14 @@ func TestSyncStripStoreStamp(t *testing.T) {
 
 	var cur tea.Model = m
 	cur, _ = cur.Update(storeTimeMsg{id: "m-1", t: time.Now().Add(-2 * time.Hour)})
-	if plain := ansi.Strip(cur.(Model).View()); !strings.Contains(plain, "store advanced 2h ago") {
+	if plain := ansi.Strip(cur.(Model).View().Content); !strings.Contains(plain, "store advanced 2h ago") {
 		t.Error("fetched store time did not render as the stamp")
 	}
 
 	m2 := actionModel(team.StateIncoming, "acme/app")
 	cur = m2
 	cur, _ = cur.Update(storeTimeMsg{id: "m-1", err: errStoreTimeTest})
-	if plain := ansi.Strip(cur.(Model).View()); strings.Contains(plain, "store advanced") {
+	if plain := ansi.Strip(cur.(Model).View().Content); strings.Contains(plain, "store advanced") {
 		t.Error("failed lookup still rendered a stamp")
 	}
 }
@@ -174,12 +173,12 @@ func TestSyncStripStoreStamp(t *testing.T) {
 func TestSyncStripViewportShrink(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := actionModel(team.StateIncoming, "acme/app")
-	if got, want := m.viewport.Height, m.panesH-6; got != want {
+	if got, want := m.viewport.Height(), m.panesH-6; got != want {
 		t.Errorf("behind row: viewport height %d, want %d (band shown)", got, want)
 	}
 	var cur tea.Model = m
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	if got, want := cur.(Model).viewport.Height, m.panesH-3; got != want {
+	cur, _ = cur.Update(textKey("j"))
+	if got, want := cur.(Model).viewport.Height(), m.panesH-3; got != want {
 		t.Errorf("personal row: viewport height %d, want %d (band hidden)", got, want)
 	}
 }
@@ -188,15 +187,11 @@ func TestSyncStripViewportShrink(t *testing.T) {
 // state color over the Sel highlight; an unselected row's pill is the plain
 // state color with no filled pill background.
 func TestSyncPillStyling(t *testing.T) {
-	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	defer lipgloss.SetColorProfile(old)
-
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := syncedModel(team.StateIncoming, nil) // single shared row → syncW == len("[behind]")
 	th := m.theme()
 
-	frame := m.View()
+	frame := m.View().Content
 	selPill := fg(th.Info).Background(lipgloss.Color(th.Sel)).Bold(true).Render("[behind]")
 	if !strings.Contains(frame, selPill) {
 		t.Error("selected row's pill is not bold state-color over the Sel highlight")
@@ -204,8 +199,8 @@ func TestSyncPillStyling(t *testing.T) {
 
 	// Move the cursor off the shared row: the pill loses bold and the highlight.
 	var cur tea.Model = m
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	frame = cur.(Model).View()
+	cur, _ = cur.Update(textKey("j"))
+	frame = cur.(Model).View().Content
 	plainPill := fg(th.Info).Render("[behind]")
 	if !strings.Contains(frame, plainPill) {
 		t.Error("unselected row's pill is not plain state-colored text")

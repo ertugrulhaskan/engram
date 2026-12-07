@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
@@ -54,7 +54,7 @@ func TestDriftBannerAndRebuild(t *testing.T) {
 	if got.bannerRows() != 1 {
 		t.Fatalf("bannerRows=%d, want 1", got.bannerRows())
 	}
-	out := got.View()
+	out := got.View().Content
 	// Three separate segments: the MEMORY.md tint splits the sentence with SGR
 	// sequences, so a contiguous match across it would fail on styled output.
 	for _, want := range []string{"acme: 1 file has no line in ", "MEMORY.md", " · 1 line has no file"} {
@@ -80,17 +80,17 @@ func TestDriftBannerAndRebuild(t *testing.T) {
 	}
 
 	// R opens the reconcile confirm naming the files; y rebuilds the index.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
+	m, _ = m.Update(textKey("R"))
 	if m.(Model).mode != modeReconcileConfirm {
 		t.Fatalf("R should open the reconcile confirm, mode=%v", m.(Model).mode)
 	}
-	conf := m.(Model).View()
+	conf := m.(Model).View().Content
 	for _, want := range []string{"reconcile acme/MEMORY.md", "a.md", "gone.md"} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("reconcile confirm missing %q:\n%s", want, conf)
 		}
 	}
-	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	_, _ = m.Update(textKey("y"))
 	un, dang, err := memory.IndexDrift(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -132,10 +132,10 @@ func TestDriftBannerEscDismiss(t *testing.T) {
 
 	// Commit a filter that still matches both, then esc: the filter clears, the
 	// banner stays — esc only reaches the banner when there is nothing to clear.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("A")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(textKey("/"))
+	m, _ = m.Update(textKey("A"))
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	got := m.(Model)
 	if got.search.Value() != "" {
 		t.Fatalf("first esc should clear the committed filter, still %q", got.search.Value())
@@ -145,17 +145,17 @@ func TestDriftBannerEscDismiss(t *testing.T) {
 	}
 
 	// Second esc dismisses — for the selected project only.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	got = m.(Model)
 	if got.bannerRows() != 0 {
 		t.Fatalf("esc did not dismiss the banner")
 	}
-	if !strings.Contains(got.View(), "A acme") {
+	if !strings.Contains(got.View().Content, "A acme") {
 		t.Fatalf("list should still render after dismissal")
 	}
 
 	// The other project's banner is untouched: select it and the banner is back.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	m, _ = m.Update(textKey("j"))
 	got = m.(Model)
 	if it, ok := got.selected(); !ok || it.Context != "widgets" {
 		t.Fatalf("expected the widgets row selected, got %+v ok=%v", it, ok)
@@ -163,7 +163,7 @@ func TestDriftBannerEscDismiss(t *testing.T) {
 	if got.bannerRows() != 1 {
 		t.Errorf("dismissal leaked across projects")
 	}
-	if !strings.Contains(got.View(), "widgets: ") {
+	if !strings.Contains(got.View().Content, "widgets: ") {
 		t.Errorf("banner should name the newly selected project")
 	}
 }
@@ -180,19 +180,19 @@ func TestDriftBannerNeverInPlansAndSurvivesRoundTrip(t *testing.T) {
 		t.Fatalf("precondition: banner visible in memories")
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab}) // → plans
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}) // → plans
 	got := m.(Model)
 	if got.srcKind != srcPlans {
 		t.Fatalf("expected plans source, got %v", got.srcKind)
 	}
-	if got.bannerRows() != 0 || strings.Contains(got.View(), "[R reconcile]") {
+	if got.bannerRows() != 0 || strings.Contains(got.View().Content, "[R reconcile]") {
 		t.Errorf("banner rendered in the plans source")
 	}
 
 	// Round-trip back to memories: the cached driftDir must not mask the
 	// recompute (the old code left driftOut=false forever after this).
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab}) // → files (empty)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab}) // → memories
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}) // → files (empty)
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}) // → memories
 	got = m.(Model)
 	if got.srcKind != srcMemories {
 		t.Fatalf("expected memories source after the cycle, got %v", got.srcKind)
@@ -212,7 +212,7 @@ func TestDriftBannerShedding(t *testing.T) {
 	// 140 cols → listW 56, avail 52: the full sentence (58) misses, the bare
 	// cause (52) only fits chip-less — project and chip both shed.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
-	out := m.(Model).View()
+	out := m.(Model).View().Content
 	if strings.Contains(out, "acme: 1 file") {
 		t.Errorf("project name should shed first at 140 cols:\n%s", out)
 	}
@@ -228,7 +228,7 @@ func TestDriftBannerShedding(t *testing.T) {
 	// 100 cols → listW 40, avail 36: even the cause clips, but its first
 	// direction survives the ellipsis.
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	out = m.(Model).View()
+	out = m.(Model).View().Content
 	if !strings.Contains(out, "1 file has no line in ") {
 		t.Errorf("first drift direction lost at 100 cols:\n%s", out)
 	}
@@ -245,12 +245,12 @@ func TestDriftBannerGeometry(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	got := m.(Model)
 
-	withBanner := got.View()
+	withBanner := got.View().Content
 	hWith := strings.Count(withBanner, "\n") + 1
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc}) // dismiss
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape}) // dismiss
 	got = m.(Model)
-	withoutBanner := got.View()
+	withoutBanner := got.View().Content
 	hWithout := strings.Count(withoutBanner, "\n") + 1
 
 	if hWith != hWithout {
@@ -284,9 +284,9 @@ func TestReconcileDoesNotClaimSyncWhenCheckFailed(t *testing.T) {
 	if got := m.(Model); got.driftErr == nil {
 		t.Skip("IndexDrift did not fail on an unreadable dir on this platform")
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
+	m, _ = m.Update(textKey("R"))
 
-	out := ansi.Strip(m.(Model).View())
+	out := ansi.Strip(m.(Model).View().Content)
 	if strings.Contains(out, "index already in sync") {
 		t.Error("R claimed the index is in sync after the drift check failed")
 	}

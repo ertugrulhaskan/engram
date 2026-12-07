@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -31,7 +31,7 @@ func sized(t *testing.T, mems []memory.Memory, w, h int) Model {
 // long git URL to 58 and then ran init-team on the truncated one.
 func TestPaletteHoldsALongInitURL(t *testing.T) {
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	cmd := ">init https://github.com/acme-engineering-org/engineering-team-claude-memories.git"
 	m = typeRunes(m, cmd)
 	if got := m.(Model).palette.Value(); got != cmd {
@@ -51,7 +51,7 @@ func TestNewNeedsASelectedProject(t *testing.T) {
 	if dir := m.currentMemDir(); dir != "" {
 		t.Errorf("currentMemDir() = %q with nothing selected; it must not guess a project", dir)
 	}
-	um, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	um, _ := m.Update(textKey("n"))
 	if um.(Model).mode == modeNew {
 		t.Error("n opened the new-memory dialog with no project selected")
 	}
@@ -68,9 +68,9 @@ func TestPaletteJumpClearsAHidingTypeFilter(t *testing.T) {
 	}
 	m.rebuildRows()
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	tm = typeRunes(tm, "terse")
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got, ok := tm.(Model).selected()
 	if !ok || got.Title != "prefers-terse-prose" {
 		t.Errorf("after jumping to prefers-terse-prose the selection is %q (ok=%v)", got.Title, ok)
@@ -134,21 +134,22 @@ func TestPreviewKeepsScrollAcrossReload(t *testing.T) {
 	m := sized(t, mems, 100, 30)
 	m.selectByPath(long.Path)
 	m.viewport.ScrollDown(10)
-	if m.viewport.YOffset != 10 {
-		t.Fatalf("precondition: preview should scroll (YOffset=%d)", m.viewport.YOffset)
+	if m.viewport.YOffset() != 10 {
+		t.Fatalf("precondition: preview should scroll (YOffset=%d)", m.viewport.YOffset())
 	}
+	yOffset := func(tm tea.Model) int { vp := tm.(Model).viewport; return vp.YOffset() }
 	um, _ := m.Update(reloadMsg{mems: mems})
-	if got := um.(Model).viewport.YOffset; got != 10 {
+	if got := yOffset(um); got != 10 {
 		t.Errorf("a reload with the same memory moved the preview to YOffset=%d, want 10", got)
 	}
-	um, _ = um.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")}) // theme switch re-renders
-	if got := um.(Model).viewport.YOffset; got != 10 {
+	um, _ = um.Update(textKey("2")) // theme switch re-renders
+	if got := yOffset(um); got != 10 {
 		t.Errorf("a theme switch moved the preview to YOffset=%d, want 10", got)
 	}
 	m2 := um.(Model)
 	m2.selectByPath(other.Path)
-	if m2.viewport.YOffset != 0 {
-		t.Errorf("selecting a different memory kept YOffset=%d, want the top", m2.viewport.YOffset)
+	if m2.viewport.YOffset() != 0 {
+		t.Errorf("selecting a different memory kept YOffset=%d, want the top", m2.viewport.YOffset())
 	}
 }
 

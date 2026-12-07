@@ -29,7 +29,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   heading and link text in a quote are italic too (inline code stays upright). Midnight's
   quotes change from yellow to its dim colour; its emphasis, code, links and list text
   inside a quote keep their colours. Quote text starts 2 columns further right than
-  before, so quotes wrap earlier. Other Markdown keeps its look.
+  before. Other Markdown keeps its look.
+- **The TUI runs on the Charm v2 libraries:** Bubble Tea v2.2.0, Bubbles v2.2.2, Lip
+  Gloss v2.1.1 and Glamour v2.1.0 (all were v0.x/v1 before). Plain paragraphs and the
+  list, header and status rows lay out the same at every width and in every theme; the
+  preview's wrap was re-measured for Glamour v2 so lines still fill it. Bubble Tea now
+  fits every colour, the preview's included, to what the terminal reports it can show.
+  What changes in the preview:
+  - Quotes and nested list items fill the reading column; Glamour 0.8 wrapped them a
+    few columns early.
+  - Text with no break points wraps onto the next line instead of being cut at the
+    preview's edge: a long URL, CJK text without spaces, a long inline code span. In a
+    narrow preview a URL can break at any character.
+  - A bare URL, and a long link inside a quote, is printed once (Glamour 0.8 printed
+    it twice).
+  - Tables pad each cell by one column, and long cell text wraps onto more rows
+    instead of being cut; a header that does not fit ends in `…`.
+  - In Paperback and CRT, code blocks use Glamour's light and dark syntax colours
+    (Glamour 0.8 used the dark set for both). Midnight's preview colours are unchanged.
+  - In Paperback and CRT, the padding around inline code is a no-break space: it looks
+    the same, but copied text holds U+00A0 there.
+  - On a narrow terminal a nested quote is indented under its parent from a preview
+    pane 15 cells wide (was 24), and a word longer than the space beside a quote's
+    indent is broken.
+
+  With `NO_COLOR` set, the preview now loses its colour too, as the rest of the screen
+  already did (Glamour 0.8 coloured it regardless). Bold and italic now stay everywhere,
+  where the list and header lost them before, so the selected row's title is bold. The
+  binary grows by about 60% (from 16 MB to 26 MB for a plain `go build` on an Apple
+  silicon Mac), because Glamour v2 brings image support (and with it Go's
+  `net/http`). engram sets images to text only, so the preview never
+  opens an image file or makes a network request, and it takes off the clickable
+  hyperlinks Glamour v2 puts on links, whose targets come from the Markdown: a link
+  shows its text and URL as before, and nothing in the preview is clickable.
 - **The banner and `privacy.html` now state what the site sets and measures:** the two GA
   cookies, the four enhanced-measurement events (page views including history changes,
   scrolls, outbound clicks, file downloads), `copy_install`, Google Signals off, 14-month
@@ -41,15 +73,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tailwind packages.
 
 ### Fixed
-- **Wrapped text in the preview no longer loses its last letters.** Glamour 0.8 adds its
+- **Wrapped text in the preview no longer loses its last letters.** Glamour 0.8 added its
   2-cell document margin without counting it in the word wrap, so a full line could be up
   to 2 cells wider than the preview and lose its end ("sierra" showed as "sierr" in a
   preview pane 44 cells wide, "bravo" as "bra" in one 92 wide). Lines now wrap 2 cells
   earlier where they were cut. In a pane 94 or more cells wide, where the preview already
-  held a full line, nothing changes. Text with no break points is still cut at the edge: a
-  long URL or link, CJK text without spaces, a long code line, a long inline code span.
+  held a full line, nothing changes. Text with no break points now wraps as well, with
+  the move to Glamour v2 (see Changed).
+- **A dialog no longer shifts a row by a cell when its edge falls on an emoji.** An emoji
+  built from several code points (a family joined with zero-width joiners, a heart with
+  the emoji variation selector) is one 2-cell character on screen, but the part of a
+  row to the right of a dialog was measured one code point at a time, so the row came
+  out a cell too wide or too narrow and the pane border moved. It is now measured the
+  way the rest of the screen is, and an emoji the edge cuts through shows as a space.
+- **The dimmed page behind a dialog now dims the preview in Paperback and CRT too.** On a
+  truecolor terminal the page behind a dialog fades toward the background, but colours
+  set by palette number, which is how those two themes and every theme's code blocks
+  colour the preview, kept full strength. They now fade like the rest. A colour set to
+  palette number 0 is no longer mistaken for a reset, which tinted it with the default
+  text colour. Colours 0-15 come from your terminal's own palette, so they stay as they
+  are; no theme uses them.
 
 ### Security
+- **A previewed file can no longer send escape sequences other than text styling to the
+  terminal.** The
+  preview already stripped control characters from a file before rendering it, but the
+  Markdown renderer decodes HTML character references afterwards, so a file could write
+  `&#27;` and get a live ESC back: enough to build a DCS, an APC (a Kitty image) or a
+  cursor move in a memory pulled from a team store or an instruction file in a cloned
+  repository. A code span, or a bracket written as `&#91;`, even let it build a conceal
+  or colour code that hid text from the preview. A reference to a control character is
+  now shown as the text it is written as (`&#27;`) and never decoded, and engram also
+  filters what the renderer returns, keeping text and styling codes (SGR) and dropping
+  every other escape sequence and control character. In a fenced code block or a link
+  target, where nothing is decoded, such a reference now shows as `&amp;#27;`. This is not new
+  with the Charm v2 move: the same file got through on Glamour 0.8 as well. The bytes
+  were confirmed to reach the terminal; what a given terminal does with them was not
+  tested.
+- **The secret scan catches six more credential shapes** that had no secret-named key
+  for it to go by, so a memory holding one was promoted with no prompt: an
+  `Authorization: Basic …` header (when the base64 decodes to a `user:password`), an
+  `Authorization: Bearer …` or `Token …` header (12 characters or more),
+  `curl -u user:password`, a Slack app-level token (`xapp-…`), a Discord bot token, and
+  a GitLab runner token (`glrt-…`). A `pw:` key now counts as a password key too.
+  Headers and commands that hold no credential stay clean (`Bearer $TOKEN`,
+  `Bearer <token>`, `Bearer $(vault-read-token)`, `curl -u user:password`, the
+  `dXNlcjpwYXNzd29yZA==` documentation example). A password written in a plain
+  sentence is still not caught.
+- **A pulled file cannot add lines to the withdraw ledger.** git allows a newline in a
+  file name, and withdrawing a memory wrote its name into `.engram-withdrawn`, where
+  each extra line is a tombstone for another id. Control characters in the name are now
+  written as spaces, and a memory whose engram id cannot sit on one ledger line is
+  refused before anything is removed or synced. This needed write access to the team
+  store, which already allows editing the ledger directly.
+- **The release job names a GitHub Environment** (`release`), so a `v*` tag can be made
+  to wait for approval before the job starts or reads the Homebrew tap token. It gates
+  nothing until "Required reviewers" is set on that environment in the repo's settings,
+  and it stops an early or accidental tag, not someone with write access, until the
+  token is also stored as a secret of that environment (CONTRIBUTING, "Releasing").
 - **CI and the release workflow now build with Go 1.27.4** (was 1.27.3), clearing
   GO-2026-6859 in the standard library's `net/http`, which `govulncheck -scan module` was
   failing the `build` job on. `go.mod` still declares the `go 1.26.0` floor. engram runs no

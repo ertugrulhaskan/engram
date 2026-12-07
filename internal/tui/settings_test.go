@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 )
@@ -45,9 +45,9 @@ func TestConfigEditorOverride(t *testing.T) {
 func openSettings(t *testing.T, m tea.Model) (tea.Model, tea.Cmd) {
 	t.Helper()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, "/settings")
-	return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	return m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 }
 
 // /settings seeds the config file (when missing) and opens it in the editor,
@@ -95,7 +95,7 @@ func TestThemeSwitchPersists(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var m tea.Model = New(sampleMemories(), nil, nil, config.Config{})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")}) // CRT
+	m, _ = m.Update(textKey("3")) // CRT
 	if got := m.(Model).theme().Name; got != "CRT" {
 		t.Fatalf("after key 3, theme=%q want CRT", got)
 	}
@@ -132,7 +132,7 @@ func TestThemeSwitchKeepsScanSettings(t *testing.T) {
 	}
 	var m tea.Model = New(sampleMemories(), nil, nil, loadCfg())
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	_, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	_, _ = m.Update(textKey("2"))
 	got := loadCfg()
 	if got.Theme != "paperback" {
 		t.Fatalf("persisted theme = %q, want paperback", got.Theme)

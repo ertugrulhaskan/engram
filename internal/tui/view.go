@@ -4,13 +4,25 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
 // --- view ---
 
-func (m Model) View() string {
+// View is the Bubble Tea v2 view: the frame (screen) on the alternate screen.
+// Bubble Tea v2 takes the alternate screen from this field rather than from a
+// program option, so it is set on every frame.
+func (m Model) View() tea.View {
+	v := tea.NewView(m.screen())
+	v.AltScreen = true
+	return v
+}
+
+// screen renders the whole frame as a string, with full-fidelity colour: Bubble
+// Tea v2 downsamples it to the terminal's colour profile when it draws it.
+func (m Model) screen() string {
 	if !m.ready {
 		return "loading…"
 	}

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -171,7 +171,7 @@ func TestFilesHintForRowsAnAssistantCannotWrite(t *testing.T) {
 	gemini := filepath.Join(home, ".gemini", "GEMINI.md")
 	mustWrite(t, gemini, "# gemini\n")
 	press := func(m Model) string {
-		tm, _ := tea.Model(m).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+		tm, _ := tea.Model(m).Update(textKey("e"))
 		return tm.(Model).status
 	}
 	outside := filesModel(t, memory.DocFile{
@@ -269,7 +269,7 @@ func TestFilesHintOnADeletedProjectIsTheRefusal(t *testing.T) {
 		Path: filepath.Join(gone, "AGENTS.md"), Title: "AGENTS.md", Body: "# rules\n", Kind: memory.DocRules,
 		Provider: memory.ProviderAgents, Scope: "gone", ProjectName: "gone", ProjectDir: gone,
 	})
-	tm, _ := tea.Model(m).Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
+	tm, _ := tea.Model(m).Update(textKey("e"))
 	if got := tm.(Model).status; !strings.Contains(got, "no longer exists") {
 		t.Errorf("hint on a deleted project's row = %q, want the refusal", got)
 	}

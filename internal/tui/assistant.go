@@ -21,7 +21,7 @@ package tui
 import (
 	"os/exec"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // assistant is one AI CLI reachable through "@" in the palette.

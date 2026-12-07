@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
@@ -16,9 +16,11 @@ const fitSlack = 1
 
 // TestPreviewLinesFitViewport guards ENGR-61 and replaces the old pin of Glamour's
 // paragraph width. The preview viewport is viewportWidth cells wide and clips what is
-// wider, so a line wider than that loses its last letters. Glamour 0.8 puts its
+// wider, so a line wider than that loses its last letters. Glamour 0.8 put its
 // document margin on every line without counting it in WithWordWrap, which made a
-// full line up to 2 cells too wide; buildRenderer now gives it glamourWrap.
+// full line up to 2 cells too wide (ENGR-61); Glamour v2 counts both margins inside
+// the wrap instead, so the same wrap leaves every line short. buildRenderer gives it
+// glamourWrap, which this test and TestReadingColumnUnchangedOnWidePane pin.
 //
 // It renders long paragraphs through the real buildRenderer at every pane width whose
 // viewport is 12 cells or more (below that no line can be judged: the longest word plus
@@ -40,14 +42,13 @@ const fitSlack = 1
 // wide and would fit from 10, but the narrow-rule limit in ROADMAP.md is not pinned by
 // a test.
 //
-// It also still trips on Glamour 1.0, which counts the margin inside the wrap
-// already: its lines come out about 4 columns narrower than the viewport, so the
-// fitSlack check fails there until the layout compensates on purpose (ENGR-43).
+// It trips on the ENGR-61 formula (the viewport minus the margin) under Glamour v2:
+// its lines come out 4 cells narrower than the viewport, which the fitSlack check
+// catches.
 //
-// fitSlack is 1: Glamour 0.8 passes at 0, and 1 leaves a cell for a patch release. It is
-// not 3, although 3 would also trip on Glamour 1.0: measured with the mutation check,
-// a layout that wraps 2 cells too early (4 short of the viewport, like 1.0) passes at
-// 3 and fails at 1.
+// fitSlack is 1: Glamour v2.1.0 passes at 0 (measured 2026-12-06), and 1 leaves a cell
+// for a patch release. It is not 3: measured with the mutation check, a layout that
+// wraps 2 cells too early passes at 3 and fails at 1.
 //
 // A theme whose Glamour style Glamour does not know fails the test, as in the quote
 // tests, because glamourWrap would not compensate for it.
@@ -152,5 +153,35 @@ func TestReadingColumnUnchangedOnWidePane(t *testing.T) {
 		if want := maxReadCols + margin; widest > want || widest < want-fitSlack {
 			t.Errorf("%s: widest paragraph line is %d cells on a wide pane, want %d to %d (the reading column is maxReadCols plus the margin)", th.Name, widest, want-fitSlack, want)
 		}
+	}
+}
+
+// A rebuild that Glamour refuses must not leave the previous renderer in place: it
+// was built for another width or theme, so the preview would come out in the wrong
+// shape with no sign of why. buildRenderer drops it instead, and the preview shows
+// the Markdown as plain text. The only refusal today is a style name Glamour does not
+// know, so the test adds a theme that names one.
+func TestFailedRendererRebuildDropsStaleRenderer(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	saved := themes
+	t.Cleanup(func() { themes = saved })
+	bogus := themes[0]
+	bogus.Name, bogus.Key, bogus.Glamour = "Bogus", "bogus", "no-such-glamour-style"
+	themes = append(append([]Theme(nil), saved...), bogus)
+
+	m := sized(t, sampleMemories(), 100, 30)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer for a shipped theme")
+	}
+	if !m.applyTheme(len(themes) - 1) {
+		t.Fatal("applyTheme refused the test theme")
+	}
+	if m.renderer != nil {
+		t.Fatal("a failed rebuild kept the renderer built for the previous theme")
+	}
+	// The selected memory's body ("- point one") shows unrendered: Glamour would have
+	// drawn the list item with a bullet.
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "- point one") {
+		t.Errorf("preview is not the plain Markdown after a failed rebuild:\n%s", out)
 	}
 }

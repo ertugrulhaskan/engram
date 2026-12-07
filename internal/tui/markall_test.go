@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -101,7 +101,7 @@ func TestMarkAllTogglesTheListedSetOff(t *testing.T) {
 // the marks the user just made by hand, which is the opposite of the intent.
 func TestMarkAllCompletesAPartlyMarkedList(t *testing.T) {
 	var m tea.Model = markFixture(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // mark one row by hand
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // mark one row by hand
 	if n := len(m.(Model).marks); n != 1 {
 		t.Fatalf("setup: marks = %d, want 1", n)
 	}
@@ -152,7 +152,7 @@ func TestMarkAllRespectsTheSearchFilter(t *testing.T) {
 // a plain rune, so this is the regression the binding invites.
 func TestMarkAllDoesNotFireWhileSearching(t *testing.T) {
 	var m tea.Model = markFixture(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m, _ = m.Update(textKey("/"))
 	m = typeRunes(m, "a")
 
 	got := m.(Model)
@@ -269,7 +269,7 @@ func TestMarkAllUnmarkDisclosesAnEqualRemainder(t *testing.T) {
 // keystroke accurately and the resulting batch misleadingly.
 func TestMarkAllReportsTheListNotTheDelta(t *testing.T) {
 	var m tea.Model = markFixture(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // one row marked by hand
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // one row marked by hand
 	m = typeRunes(m, "a")
 
 	if got := m.(Model).status; got != "marked 5 memories in the list" {

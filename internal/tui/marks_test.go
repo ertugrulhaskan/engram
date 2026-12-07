@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 )
@@ -15,7 +15,7 @@ func TestMarkTogglesAndAdvances(t *testing.T) {
 	var m tea.Model = ready(t)
 	first, _ := m.(Model).selected()
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	got := m.(Model)
 
 	if !got.marks[first.Path] {
@@ -33,9 +33,9 @@ func TestMarkTogglesAndAdvances(t *testing.T) {
 // no separate unmark to discover.
 func TestMarkToggleOff(t *testing.T) {
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // mark + advance
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})    // back onto it
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace}) // unmark
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // mark + advance
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyUp})               // back onto it
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}) // unmark
 
 	if n := len(m.(Model).marks); n != 0 {
 		t.Errorf("marks = %d after toggling the same row twice, want 0", n)
@@ -50,7 +50,7 @@ func TestMarkIgnoredOutsideMemories(t *testing.T) {
 		t.Fatalf("setup: srcKind=%v, want srcFiles", got.srcKind)
 	}
 
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
 	if n := len(m.(Model).marks); n != 0 {
 		t.Errorf("space marked %d rows in the files source, want 0", n)
 	}
@@ -65,7 +65,7 @@ func TestEscClearsMarksBeforeSearch(t *testing.T) {
 	m.marks = map[string]bool{"/x/a.md": true, "/x/b.md": true}
 
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	got := tm.(Model)
 
 	if len(got.marks) != 0 {
@@ -150,5 +150,22 @@ func TestReloadClearingLastMarkNilsTheMap(t *testing.T) {
 	}
 	if got.batchItems != nil {
 		t.Error("batchItems outlived the marks that armed them")
+	}
+}
+
+// A terminal that reports modified keys (Kitty protocol, modifyOtherKeys) sends
+// Space with Shift held as "shift+space". It must still mark the row.
+func TestShiftSpaceMarks(t *testing.T) {
+	var m tea.Model = ready(t)
+	first, _ := m.(Model).selected()
+
+	press := tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModShift}
+	if got := press.String(); got != "shift+space" {
+		t.Fatalf("shift+space key reads as %q", got)
+	}
+	m, _ = m.Update(press)
+
+	if !m.(Model).marks[first.Path] {
+		t.Errorf("shift+space did not mark %q", first.Title)
 	}
 }

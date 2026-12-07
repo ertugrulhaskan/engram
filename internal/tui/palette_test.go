@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -14,7 +14,7 @@ import (
 )
 
 func typeRunes(m tea.Model, s string) tea.Model {
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
+	m, _ = m.Update(textKey(s))
 	return m
 }
 
@@ -23,7 +23,7 @@ func typeRunes(m tea.Model, s string) tea.Model {
 // prefix guide is retired; nothing needs a prefix to be reachable.
 func TestPaletteSectionedEmpty(t *testing.T) {
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	got := m.(Model)
 	rows := got.palRows
 
@@ -55,7 +55,7 @@ func TestPaletteSectionedEmpty(t *testing.T) {
 		}
 	}
 	// Enter on the preselected row jumps to the first memory.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	after := m.(Model)
 	if after.mode != modeNormal || after.srcKind != srcMemories {
 		t.Fatalf("enter on jump row: mode=%v src=%v, want normal/memories", after.mode, after.srcKind)
@@ -67,7 +67,7 @@ func TestPaletteSectionedEmpty(t *testing.T) {
 func TestPaletteMemoriesAlias(t *testing.T) {
 	for _, q := range []string{"/memories", "/memory", "/mem"} {
 		var m tea.Model = ready(t)
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+		m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 		m = typeRunes(m, q)
 		rows := m.(Model).palRows
 		found := false
@@ -86,13 +86,13 @@ func TestPaletteMemoriesAlias(t *testing.T) {
 // the assistant without their prefixes.
 func TestPaletteBareQueryBreadth(t *testing.T) {
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	rows := typeRunes(m, "webapp").(Model).palRows // a project name, not a title
 	if len(rows) == 0 || rows[0].action != palJump || !strings.Contains(rows[0].label, "legacy-note") {
 		t.Errorf("project-name query = %+v, want the webapp memory first", rows)
 	}
 
-	m, _ = ready(t).Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = ready(t).Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	found := false
 	for _, r := range typeRunes(m, "prom").(Model).palRows {
 		if r.action == palPromote {
@@ -103,7 +103,7 @@ func TestPaletteBareQueryBreadth(t *testing.T) {
 		t.Error("bare \"prom\" did not surface the promote verb")
 	}
 
-	m, _ = ready(t).Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = ready(t).Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	found = false
 	for _, r := range typeRunes(m, "cla").(Model).palRows {
 		if r.action == palAssistant {
@@ -124,7 +124,7 @@ func TestPaletteJumpCap(t *testing.T) {
 	}
 	var m tea.Model = New(mems, nil, nil, config.Config{})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	got := m.(Model)
 	jump := 0
 	for _, r := range got.palRows {
@@ -141,7 +141,7 @@ func TestPaletteJumpCap(t *testing.T) {
 // captures the URL as the init argument.
 func TestPaletteTeamVerbs(t *testing.T) {
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, ">")
 	if got, want := len(m.(Model).palRows), len(m.(Model).teamVerbs()); got != want {
 		t.Fatalf("> shows %d verbs, want %d", got, want)
@@ -161,12 +161,12 @@ func TestPaletteTeamVerbs(t *testing.T) {
 // Ctrl+P then "/plans" + Enter switches the active source to plans.
 func TestPaletteSourceSwitch(t *testing.T) {
 	var m tea.Model = ready(t) // memories + sample plans, starts on memories
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	if m.(Model).mode != modePalette {
 		t.Fatalf("Ctrl+P did not open the palette (mode=%v)", m.(Model).mode)
 	}
 	m = typeRunes(m, "/plans")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := m.(Model)
 	if got.srcKind != srcPlans {
 		t.Fatalf("srcKind=%v, want srcPlans", got.srcKind)
@@ -182,9 +182,9 @@ func TestPaletteSourceSwitch(t *testing.T) {
 // Typing a title fragment jumps to that item (here, a memory) by path.
 func TestPaletteQuickJump(t *testing.T) {
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, "terse") // matches "prefers-terse-prose"
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := m.(Model)
 	if got.srcKind != srcMemories {
 		t.Errorf("srcKind=%v, want srcMemories", got.srcKind)

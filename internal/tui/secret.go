@@ -3,7 +3,7 @@ package tui
 import (
 	"fmt"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/secrets"
 	"github.com/ertugrulhaskan/engram/internal/team"
@@ -180,7 +180,7 @@ func (m Model) applyScanResult(msg scanFinishedMsg) (tea.Model, tea.Cmd) {
 
 // updateSecretWarn drives the block modal: n/esc cancels; y overrides and promotes
 // anyway — unless the policy is block-strict, where there is no override.
-func (m Model) updateSecretWarn(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSecretWarn(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Batch walk: n skips just this memory, y takes it, esc abandons the whole
 	// batch. Skipping is available even under block-strict, because it overrides
 	// nothing — it promotes less, which is what strict wants.

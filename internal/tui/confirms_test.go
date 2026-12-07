@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -25,7 +25,7 @@ func TestPullConfirmFlow(t *testing.T) {
 	if got.mode != modePullConfirm {
 		t.Fatalf("plan with work should open the confirm, mode=%v", got.mode)
 	}
-	out := got.View()
+	out := got.View().Content
 	for _, want := range []string{
 		"pull from the team store",
 		"3 project memories fast-forward cleanly.",
@@ -41,13 +41,13 @@ func TestPullConfirmFlow(t *testing.T) {
 	}
 
 	// esc cancels: back to normal, nothing claimed.
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m2, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := m2.(Model); got.mode != modeNormal || !strings.Contains(got.status, "nothing moved") {
 		t.Errorf("esc: mode=%v status=%q", got.mode, got.status)
 	}
 
 	// y applies: the status turns to pulling and a command is returned.
-	m3, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m3, cmd := m.Update(textKey("y"))
 	if got := m3.(Model); got.mode != modeNormal || got.status != "pulling…" {
 		t.Errorf("y: mode=%v status=%q", got.mode, got.status)
 	}
@@ -93,7 +93,7 @@ func TestResolveConfirmFlow(t *testing.T) {
 	m.resolveTmp = tmp
 	m.setResolveSides([]string{"mine"}, []string{"theirs"}, false)
 
-	out := m.View()
+	out := m.View().Content
 	for _, want := range []string{"resolve — both sides moved", "− yours · + the team store", "− mine", "+ theirs", "Opens in $EDITOR."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("resolve confirm missing %q:\n%s", want, out)
@@ -101,7 +101,7 @@ func TestResolveConfirmFlow(t *testing.T) {
 	}
 
 	// esc: cancel and remove the temp file.
-	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m2, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := m2.(Model); got.mode != modeNormal || !strings.Contains(got.status, "memory untouched") {
 		t.Errorf("esc: mode=%v status=%q", got.mode, got.status)
 	}
@@ -113,7 +113,7 @@ func TestResolveConfirmFlow(t *testing.T) {
 	if err := os.WriteFile(tmp, []byte("<<<<<<< yours (local)\nx\n=======\ny\n>>>>>>> team\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd == nil {
 		t.Error("confirming should return the $EDITOR command")
 	}
@@ -129,11 +129,11 @@ func TestReconcileConfirmCancel(t *testing.T) {
 
 	var m tea.Model = New([]memory.Memory{mem}, nil, nil, config.Config{})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("R")})
+	m, _ = m.Update(textKey("R"))
 	if m.(Model).mode != modeReconcileConfirm {
 		t.Fatalf("R should confirm first, mode=%v", m.(Model).mode)
 	}
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := m.(Model); got.mode != modeNormal || !strings.Contains(got.status, "index untouched") {
 		t.Errorf("esc: mode=%v status=%q", got.mode, got.status)
 	}
@@ -179,9 +179,9 @@ func TestResolveConfirmClearsItsStateOnBothExits(t *testing.T) {
 		if len(m.resolveRows) == 0 {
 			t.Fatalf("%s: setup produced no diff rows", key)
 		}
-		press := tea.KeyMsg{Type: tea.KeyEnter}
+		press := tea.KeyPressMsg{Code: tea.KeyEnter}
 		if key == "esc" {
-			press = tea.KeyMsg{Type: tea.KeyEsc}
+			press = tea.KeyPressMsg{Code: tea.KeyEscape}
 		}
 		next, _ := m.updateResolveConfirm(press)
 		got := next.(Model)

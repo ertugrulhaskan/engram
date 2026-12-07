@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -114,7 +115,7 @@ func TestPreviewDefangsTerminalEscapes(t *testing.T) {
 
 	// Deliberately not ansi.Strip: that would remove the very sequence under
 	// test and turn this into a test that can never fail.
-	frame := tm.(Model).View()
+	frame := tm.(Model).View().Content
 	if strings.Contains(frame, "\x1b]") {
 		t.Error("an OSC escape from the rule file reached the rendered frame")
 	}
@@ -140,14 +141,14 @@ func TestDeleteConfirmDefangsTerminalEscapes(t *testing.T) {
 	mems[0].Title = "notes" + osc
 	var tm tea.Model = New(mems, samplePlans(), nil, config.Config{})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	tm, _ = tm.Update(textKey("d"))
 	if got := tm.(Model).mode; got != modeConfirm {
 		t.Fatalf("mode = %v, want modeConfirm — the fixture never reached the dialog body", got)
 	}
 
 	// Deliberately not ansi.Strip: that would remove the very sequence under
 	// test and turn this into a test that can never fail.
-	frame := tm.(Model).View()
+	frame := tm.(Model).View().Content
 	if strings.Contains(frame, "\x1b]") {
 		t.Error("an OSC escape from a memory title reached the delete confirm")
 	}
@@ -170,7 +171,7 @@ func TestStatusBarDefangsTerminalEscapes(t *testing.T) {
 	if strings.ContainsAny(got.status, "\x1b\x07") {
 		t.Errorf("status kept a control character: %q", got.status)
 	}
-	frame := got.View()
+	frame := got.View().Content
 	if strings.Contains(frame, "\x1b]") || strings.Contains(frame, "\x07") {
 		t.Error("an escape from an error message reached the rendered frame")
 	}
@@ -202,7 +203,7 @@ func TestPaletteSubIsSanitizedEvenWhenItFits(t *testing.T) {
 	m.mode = modePalette
 	m.palRows = []palItem{{glyph: "·", label: "a memory", sub: "proj" + osc}}
 	m.palCursor = 0
-	out := m.View()
+	out := m.View().Content
 	if strings.Contains(out, "\x1b]0;") {
 		t.Error("a short palette sub reached the renderer with its escape sequence intact")
 	}
@@ -212,7 +213,246 @@ func TestPaletteSubIsSanitizedEvenWhenItFits(t *testing.T) {
 	}
 	// And the long form, which clip already covered, still does.
 	m.palRows = []palItem{{glyph: "·", label: "a memory", sub: strings.Repeat("x", 200) + osc}}
-	if strings.Contains(m.View(), "\x1b]0;") {
+	if strings.Contains(m.View().Content, "\x1b]0;") {
 		t.Error("a clipped palette sub leaked its escape sequence")
+	}
+}
+
+// Glamour v2 wraps every Markdown link in an OSC 8 hyperlink whose target is the
+// link's URL, whatever its scheme, so text from a cloned repository could read as
+// one URL and open another. The preview keeps the link text and URL as plain text
+// and drops the hyperlink (sanitizeRendered). The renderer is checked to emit one
+// first, so this test cannot pass just because Glamour stopped making them.
+func TestPreviewDropsMarkdownHyperlinks(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const body = "See [https://example.com/docs](file:///etc/hosts) and [the guide](https://example.com/guide).\n"
+	projDir := "/Users/me/code/cloned"
+	docs := []memory.DocFile{{
+		Path:        projDir + "/.cursor/rules/links.mdc",
+		Title:       "links.mdc",
+		Body:        body,
+		Kind:        memory.DocRules,
+		Provider:    memory.ProviderCursor,
+		Scope:       "cloned",
+		ProjectName: "cloned",
+		ProjectDir:  projDir,
+	}}
+	var tm tea.Model = New(nil, nil, docs, config.Config{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	tm = switchVia(tm, "/files")
+	m := tm.(Model)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer")
+	}
+	raw, err := m.renderer.Render(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, "\x1b]8;") {
+		t.Fatal("precondition: Glamour no longer emits OSC 8 hyperlinks, so this test checks nothing")
+	}
+
+	// Deliberately not ansi.Strip on the frame: that would remove the sequence under test.
+	frame := m.View().Content
+	if strings.Contains(frame, "\x1b]") {
+		t.Error("a hyperlink from the previewed file reached the rendered frame")
+	}
+	visible := ansi.Strip(frame)
+	for _, want := range []string{"https://example.com/docs", "file:///etc/hosts", "the guide", "https://example.com/guide"} {
+		if !strings.Contains(visible, want) {
+			t.Errorf("the preview lost %q along with the hyperlink:\n%s", want, visible)
+		}
+	}
+}
+
+func TestSanitizeRendered(t *testing.T) {
+	const sgr = "\x1b[38;5;30;4m"
+	cases := []struct{ name, in, want string }{
+		{"no escape", "plain\n\ttext 日本", "plain\n\ttext 日本"},
+		{"SGR kept", sgr + "plain\x1b[0m\x1b[m", sgr + "plain\x1b[0m\x1b[m"},
+		{"colon SGR kept", "\x1b[38:2::1:2:3mx", "\x1b[38:2::1:2:3mx"},
+		{"BEL-ended link", "\x1b]8;id=1;file:///x\x07" + sgr + "text\x1b[0m\x1b]8;;\x07 tail", sgr + "text\x1b[0m tail"},
+		{"ST-ended link", "a\x1b]8;;https://e.io\x1b\\b\x1b]8;;\x1b\\c", "abc"},
+		{"wide runes untouched", "\x1b]8;;u\x07日本\x1b]8;;\x07", "日本"},
+		{"unterminated OSC keeps its text", "a\x1b]8;;https://e.io\ntail", "a8;;https://e.io\ntail"},
+		{"DCS", "a\x1bP1;1|AAAA\x1b\\b", "ab"},
+		{"DCS does not end at BEL", "a\x1bPx\x07y\x1b\\b", "ab"},
+		{"APC", "a\x1b_Ga=T;cGF5\x1b\\b", "ab"},
+		{"PM and SOS", "a\x1b^pm\x1b\\b\x1bXsos\x1b\\c", "abc"},
+		{"unterminated DCS keeps its text", "a\x1bPrest", "arest"},
+		{"an unfinished OSC does not pair with a later one's end", "a\x1b]8;;u b\nc\x1b]8;;\x07d", "a8;;u b\ncd"},
+		{"an unfinished OSC before glamour's own closer", "a \x1b]8;;u\x1b[m b\x1b]8;;\x07\n", "a 8;;u\x1b[m b\n"},
+		{"an unfinished DCS stops at the next ESC", "a\x1bPxy\x1b[1mb\x1b\\c", "axy\x1b[1mbc"},
+		{"CSI that is not SGR", "a\x1b[2Jb\x1b[10;10Hc\x1b[?1049hd", "abcd"},
+		{"CSI with an intermediate", "a\x1b[0 qb", "ab"},
+		{"private-marker m is not SGR", "a\x1b[>4;2mb", "ab"},
+		{"CSI cut short", "a\x1b[12", "a"},
+		{"CSI split by an SGR", "a\x1b[\x1b[m2J", "a\x1b[m2J"},
+		{"plain escapes", "a\x1b7b\x1bcc\x1b(Bd", "abcd"},
+		{"lone ESC", "a\x1b", "a"},
+		{"ESC before a rune past ASCII", "a\x1bé", "aé"},
+		{"invalid UTF-8 becomes U+FFFD", "a\x9bb\xc2", "a\ufffdb\ufffd"},
+		{"bytes cannot join into a C1 across a dropped OSC", "\xc2\x1b]x\x07\x9b2J", "\ufffd\ufffd2J"},
+		{"C0, DEL and C1", "a\x07b\rc\x08d\x7fe\u009bf\u009dg", "abcdefg"},
+	}
+	for _, c := range cases {
+		got := sanitizeRendered(c.in)
+		if got != c.want {
+			t.Errorf("%s: sanitizeRendered(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+		if again := sanitizeRendered(got); again != got {
+			t.Errorf("%s: a second pass changed %q to %q", c.name, got, again)
+		}
+	}
+}
+
+// Glamour decodes HTML character references, so `&#27;` in a file is printable on
+// the way in (sanitizeBody keeps it) and a live ESC on the way out. Only SGR may
+// reach the frame from the preview: no string sequence, no other CSI, no plain
+// escape, no BEL. The renderer is checked to decode one first, so this test cannot
+// pass just because Glamour stopped decoding them.
+func TestPreviewDropsEscapesDecodedFromEntities(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const body = "dcs &#27;P1;1|AAAA&#27;\\ apc &#27;_Ga=T;cGF5&#27;\\ csi &#27;[2J osc &#27;]0;title&#7; one &#27;7 end\n\n" +
+		"- item &#27;^PMDATA&#27;\\ tail\n\n" +
+		"| a |\n|---|\n| &#x1b;Xsos&#x1b;\\ cell |\n\n" +
+		"last &#27;]8;;https://example.com line\n"
+	projDir := "/Users/me/code/cloned"
+	docs := []memory.DocFile{{
+		Path:        projDir + "/.cursor/rules/esc.mdc",
+		Title:       "esc.mdc",
+		Body:        body,
+		Kind:        memory.DocRules,
+		Provider:    memory.ProviderCursor,
+		Scope:       "cloned",
+		ProjectName: "cloned",
+		ProjectDir:  projDir,
+	}}
+	var tm tea.Model = New(nil, nil, docs, config.Config{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	tm = switchVia(tm, "/files")
+	m := tm.(Model)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer")
+	}
+	if sanitizeBody(body) != body {
+		t.Fatal("precondition: the body must pass sanitizeBody unchanged")
+	}
+	raw, err := m.renderer.Render(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, "\x1bP1;1|AAAA\x1b\\") {
+		t.Fatal("precondition: Glamour no longer decodes &#27; into ESC, so this test checks nothing")
+	}
+
+	// Deliberately not ansi.Strip on the frame: that would remove the sequences under test.
+	frame := m.View().Content
+	for i := 0; i < len(frame); i++ {
+		switch c := frame[i]; {
+		case c == 0x1b:
+			j := i + 1
+			if j == len(frame) || frame[j] != '[' {
+				t.Fatalf("an escape that is not a CSI reached the frame: %q", frame[i:min(i+12, len(frame))])
+			}
+			for j++; j < len(frame) && (frame[j] >= '0' && frame[j] <= '9' || frame[j] == ';' || frame[j] == ':'); j++ {
+			}
+			if j == len(frame) || frame[j] != 'm' {
+				t.Fatalf("a CSI that is not SGR reached the frame: %q", frame[i:min(j+1, len(frame))])
+			}
+		case c == 0x07, c == 0x7f:
+			t.Fatalf("control byte %#x reached the frame", c)
+		}
+	}
+	// The text of the unterminated OSC, and the line after it, stay visible.
+	visible := ansi.Strip(frame)
+	for _, want := range []string{"end", "tail", "cell", "https://example.com line"} {
+		if !strings.Contains(visible, want) {
+			t.Errorf("the preview lost %q:\n%s", want, visible)
+		}
+	}
+}
+
+// A file must not be able to style its own text in the preview: a conceal code or
+// a foreground equal to the background hides text from the reader, in the place
+// where a pulled or cloned file is checked. sanitizeRendered cannot stop that (it
+// keeps SGR, which glamour's own styling is made of), so a reference to a control
+// character is never decoded (defuseControlRefs) and is shown as written. The two
+// forms marked "live" produced a working ESC [ 8 m before, which the precondition
+// checks, so this test cannot pass just because Glamour changed.
+func TestPreviewShowsControlReferencesAsText(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var tm tea.Model = New(nil, nil, nil, config.Config{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	m := tm.(Model)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer")
+	}
+	cases := []struct {
+		name, body, shown string
+		live              bool
+	}{
+		{"plain text", "a &#27;[8mhidden&#27;[0m b\n", "&#27;[8mhidden", false},
+		{"code span", "`&#27;[8mhidden`\n", "&#27;[8mhidden", true},
+		{"bracket as a reference", "&#27;&#91;8mhidden\n", "&#27;[8mhidden", true},
+		{"hex, upper case", "`&#x1B;[8mhidden`\n", "&#x1B;[8mhidden", false},
+		{"no semicolon", "`&#27[8mhidden`\n", "&#27[8mhidden", false},
+		{"leading zeros", "`&#0027;[8mhidden`\n", "&#0027;[8mhidden", false},
+		{"past 32 bits, decimal", "`&#4294967323;[8mhidden`\n", "&#4294967323;[8mhidden", true},
+		{"past 32 bits, hex", "`&#x100000001b;[8mhidden`\n", "&#x100000001b;[8mhidden", true},
+		{"heading", "# &#27;&#91;8mhidden\n", "&#27;[8mhidden", false},
+		{"table cell", "| &#27;&#91;8mhidden |\n|---|\n| x |\n", "&#27;[8mhidden", false},
+		{"colour pair", "&#27;&#91;30;40mhidden\n", "&#27;[30;40mhidden", false},
+		{"inline HTML", "<span>&#27;&#91;8mhidden</span>\n", "&#27;[8mhidden", false},
+		{"already escaped", "`&amp;#27;[8mhidden`\n", "&#27;[8mhidden", false},
+	}
+	for _, c := range cases {
+		if sanitizeBody(c.body) != c.body {
+			t.Fatalf("%s: precondition: the body must pass sanitizeBody unchanged", c.name)
+		}
+		if c.live {
+			raw, err := m.renderer.Render(c.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(sanitizeRendered(raw), "\x1b[8m") {
+				t.Fatalf("%s: precondition: Glamour no longer turns this into a conceal code, so the case checks nothing", c.name)
+			}
+		}
+		raw, err := m.renderer.Render(defuseControlRefs(c.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := sanitizeRendered(raw)
+		for _, bad := range []string{"\x1b[8m", "\x1b[30;40m"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s: the file's own %q reached the preview", c.name, bad)
+			}
+		}
+		if vis := ansi.Strip(out); !strings.Contains(vis, c.shown) {
+			t.Errorf("%s: preview shows %q, want it to contain %q", c.name, strings.TrimSpace(vis), c.shown)
+		}
+	}
+}
+
+func TestDefuseControlRefs(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"&#27;[8m", "&amp;#27;[8m"},
+		{"&#x1b;&#X1B;&#7;&#0;&#127;&#x7f;", "&amp;#x1b;&amp;#X1B;&amp;#7;&amp;#0;&amp;#127;&amp;#x7f;"},
+		{"&#27[8m and &#x1b", "&amp;#27[8m and &amp;#x1b"},
+		{"&#0027; &#000000000027;", "&amp;#0027; &amp;#000000000027;"},
+		// Not control characters: left exactly as written.
+		{"&#9;&#10;&#32;&#65;&#x41;&#151;&#169;&#128512;", "&#9;&#10;&#32;&#65;&#x41;&#151;&#169;&#128512;"},
+		{"&amp; &lt; AT&T &#; &#x; &#xZZ; &#1114111;", "&amp; &lt; AT&T &#; &#x; &#xZZ; &#1114111;"},
+		// Past 32 bits: a decoder that wraps reads these as ESC (2^32+27).
+		{"&#4294967323; &#x100000001b; &#99999999999999999999;", "&amp;#4294967323; &amp;#x100000001b; &amp;#99999999999999999999;"},
+		{"no references at all", "no references at all"},
+		// Already escaped: the text still shows the reference.
+		{"&amp;#27;", "&amp;#27;"},
+	}
+	for _, c := range cases {
+		if got := defuseControlRefs(c.in); got != c.want {
+			t.Errorf("defuseControlRefs(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

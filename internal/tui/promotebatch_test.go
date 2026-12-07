@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/secrets"
@@ -106,7 +106,7 @@ func walkModel(t *testing.T, policy string) Model {
 func TestBatchWalkIncludeThenSkip(t *testing.T) {
 	var tm tea.Model = walkModel(t, "block")
 
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	tm, _ = tm.Update(textKey(string('y')))
 	mid := tm.(Model)
 	if mid.scanIdx != 1 || len(mid.scanAccepted) != 2 {
 		t.Fatalf("after y: idx=%d accepted=%d, want 1 and 2", mid.scanIdx, len(mid.scanAccepted))
@@ -115,7 +115,7 @@ func TestBatchWalkIncludeThenSkip(t *testing.T) {
 		t.Errorf("modal did not advance to the next memory: %q", mid.secretTitle)
 	}
 
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	tm, _ = tm.Update(textKey(string('n')))
 	end := tm.(Model)
 	if end.mode != modeNormal {
 		t.Errorf("walk did not finish, mode=%v", end.mode)
@@ -128,7 +128,7 @@ func TestBatchWalkIncludeThenSkip(t *testing.T) {
 // esc abandons the whole batch, not just the memory being asked about.
 func TestBatchWalkEscCancelsBatch(t *testing.T) {
 	var tm tea.Model = walkModel(t, "block")
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	got := tm.(Model)
 	if got.mode != modeNormal || got.scanFlagged != nil || got.scanAccepted != nil {
 		t.Errorf("esc left batch state behind: mode=%v flagged=%v accepted=%v",
@@ -142,7 +142,7 @@ func TestBatchWalkStrictSkipsButCannotInclude(t *testing.T) {
 	var tm tea.Model = walkModel(t, "block-strict")
 	before := len(tm.(Model).scanAccepted)
 
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	tm, _ = tm.Update(textKey(string('y')))
 	if got := tm.(Model); got.scanIdx != 0 || len(got.scanAccepted) != before {
 		t.Errorf("block-strict accepted an override: idx=%d accepted=%d", got.scanIdx, len(got.scanAccepted))
 	}
@@ -154,7 +154,7 @@ func TestBatchWalkStrictSkipsButCannotInclude(t *testing.T) {
 		t.Errorf("strict modal should still offer skip:\n%s", out)
 	}
 
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	tm, _ = tm.Update(textKey(string('n')))
 	if got := tm.(Model); got.scanIdx != 1 {
 		t.Errorf("n did not advance under block-strict: idx=%d", got.scanIdx)
 	}
@@ -174,8 +174,8 @@ func TestBatchWalkAcceptingNothing(t *testing.T) {
 	m := walkModel(t, "block")
 	m.scanAccepted = nil // nothing was clean either
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
-	tm, cmd := tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	tm, _ = tm.Update(textKey(string('n')))
+	tm, cmd := tm.Update(textKey(string('n')))
 	got := tm.(Model)
 	if got.mode != modeNormal {
 		t.Fatalf("walk did not finish, mode=%v", got.mode)
@@ -323,7 +323,7 @@ func TestBatchResultDisclosesOverrides(t *testing.T) {
 // The walk counts an inclusion as an override, so it can be disclosed later.
 func TestBatchWalkCountsOverrides(t *testing.T) {
 	var tm tea.Model = walkModel(t, "block")
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	tm, _ = tm.Update(textKey(string('y')))
 	if got := tm.(Model).scanOverrode; got != 1 {
 		t.Errorf("scanOverrode = %d after including a flagged memory, want 1", got)
 	}
@@ -349,7 +349,7 @@ func TestScopeCancelDisarmsBatch(t *testing.T) {
 	m.mode = modePromoteScope
 
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if n := len(tm.(Model).batchItems); n != 0 {
 		t.Errorf("%d batch items survived the cancel", n)
 	}
@@ -362,7 +362,7 @@ func TestEscClearingMarksDisarmsBatch(t *testing.T) {
 	m.batchItems = batchFixture()
 
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if n := len(tm.(Model).batchItems); n != 0 {
 		t.Errorf("%d batch items survived clearing the marks", n)
 	}
@@ -484,8 +484,8 @@ func TestBatchWalkCancelCountsSecretsNotMemories(t *testing.T) {
 	m.loadFlagged()
 
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	tm, _ = tm.Update(textKey(string('n')))
+	tm, _ = tm.Update(textKey(string('n')))
 	got := tm.(Model).status
 	if !strings.Contains(got, "4 possible secrets") {
 		t.Errorf("status = %q, want 4 secrets (2 memories x 2 findings), not the memory count", got)

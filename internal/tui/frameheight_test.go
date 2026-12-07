@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -63,7 +63,7 @@ func TestFrameNeverExceedsTerminal(t *testing.T) {
 			m := cur.(Model)
 			m.cursor = m.firstMemRow() // select the long memory: worst-case preview
 			m.syncPreview()
-			frame := m.View()
+			frame := m.View().Content
 			got := strings.Count(frame, "\n") + 1
 			maxw := 0
 			for _, ln := range strings.Split(frame, "\n") {

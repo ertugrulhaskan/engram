@@ -4,10 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -23,7 +21,18 @@ func stripLine(frame string) string {
 	return ansi.Strip(lines[0])
 }
 
-func key(r string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(r)} }
+func key(r string) tea.KeyPressMsg { return textKey(r) }
+
+// textKey is the key press that types s: one character, or a run of them (the
+// palette and filter tests type several at once). Bubble Tea v2 carries the typed
+// text in Text, and a single character's code in Code; a run has the extended code.
+func textKey(s string) tea.KeyPressMsg {
+	code := tea.KeyExtended
+	if r := []rune(s); len(r) == 1 {
+		code = r[0]
+	}
+	return tea.KeyPressMsg{Code: code, Text: s}
+}
 
 // chipsLine extracts the controls row (second header line) from a rendered
 // frame, with all styling removed.
@@ -44,13 +53,13 @@ func TestHeaderRowContents(t *testing.T) {
 	var cur tea.Model = New(sampleMemories(), samplePlans(), sampleDocs(), config.Config{})
 	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 
-	got := stripLine(cur.(Model).View())
+	got := stripLine(cur.(Model).View().Content)
 	for _, want := range []string{"memories", "5", "plans", "2", "files", "engram"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("strip %q missing %q", got, want)
 		}
 	}
-	chips := chipsLine(cur.(Model).View())
+	chips := chipsLine(cur.(Model).View().Content)
 	// The affordance is a keycap " / " plus the word, so the plain-text form
 	// carries the keycap's own padding — assert the parts, not one spacing.
 	for _, want := range []string{"type: all", "group: project", "/", "search", "^K jump or run anything"} {
@@ -62,7 +71,7 @@ func TestHeaderRowContents(t *testing.T) {
 	// Shaping the memories list updates the chips.
 	cur, _ = cur.Update(key("t")) // type: all → user
 	cur, _ = cur.Update(key("g")) // group: project → type
-	chips = chipsLine(cur.(Model).View())
+	chips = chipsLine(cur.(Model).View().Content)
 	if !strings.Contains(chips, "type: user") || !strings.Contains(chips, "group: type") {
 		t.Errorf("chips row %q missing shaped state", chips)
 	}
@@ -71,18 +80,18 @@ func TestHeaderRowContents(t *testing.T) {
 	// visible reason.
 	cur, _ = cur.Update(key("/"))
 	cur, _ = cur.Update(key("p"))
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	chips = chipsLine(cur.(Model).View())
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	chips = chipsLine(cur.(Model).View().Content)
 	if !strings.Contains(chips, "“p”") {
 		t.Errorf("chips row %q missing committed query", chips)
 	}
 
 	// The palette hint survives on every source; plans controls show recency.
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
-	if got := chipsLine(cur.(Model).View()); !strings.Contains(got, "^K jump or run anything") {
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	if got := chipsLine(cur.(Model).View().Content); !strings.Contains(got, "^K jump or run anything") {
 		t.Errorf("plans controls row %q missing palette hint", got)
 	}
-	if chips := chipsLine(cur.(Model).View()); !strings.Contains(chips, "group: recency") {
+	if chips := chipsLine(cur.(Model).View().Content); !strings.Contains(chips, "group: recency") {
 		t.Errorf("plans chips row %q missing recency", chips)
 	}
 }
@@ -92,10 +101,6 @@ func TestHeaderRowContents(t *testing.T) {
 // stay on the header surface with bold labels and faint counts — under
 // TrueColor, since the assertion is about SGR styling.
 func TestTabsRowActiveTab(t *testing.T) {
-	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	defer lipgloss.SetColorProfile(old)
-
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var cur tea.Model = New(sampleMemories(), samplePlans(), sampleDocs(), config.Config{})
 	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -107,7 +112,7 @@ func TestTabsRowActiveTab(t *testing.T) {
 	inactiveLabel := func(s string) string { return onbg(th.Fg, th.Bg2).Bold(true).Render("  " + s + "  ") }
 	inactiveCount := func(s string) string { return onbg(th.Faint, th.Bg2).Render(s + "  ") }
 
-	frame := cur.(Model).View()
+	frame := cur.(Model).View().Content
 	if !strings.Contains(frame, active("memories")) {
 		t.Error("active memories tab not rendered as a bold Sel block")
 	}
@@ -119,8 +124,8 @@ func TestTabsRowActiveTab(t *testing.T) {
 		t.Error("inactive tabs not rendered on the header surface with separated count styling")
 	}
 
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
-	frame = cur.(Model).View()
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	frame = cur.(Model).View().Content
 	if !strings.Contains(frame, active("plans")) {
 		t.Error("after shift+tab the plans tab is not the active one")
 	}
@@ -145,7 +150,7 @@ func TestShiftTabCyclesAndPersistsState(t *testing.T) {
 
 	wantOrder := []srcKind{srcPlans, srcFiles, srcMemories}
 	for _, want := range wantOrder {
-		cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+		cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 		if got := cur.(Model).srcKind; got != want {
 			t.Fatalf("shift+tab landed on source %v, want %v", got, want)
 		}
@@ -172,21 +177,21 @@ func TestShiftTabClearsSearchAndWorksFromPreview(t *testing.T) {
 
 	cur, _ = cur.Update(key("/"))
 	cur, _ = cur.Update(key("dev"))
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if got := cur.(Model).search.Value(); got != "dev" {
 		t.Fatalf("committed search = %q, want %q", got, "dev")
 	}
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if got := cur.(Model).search.Value(); got != "" {
 		t.Errorf("search survived a source switch: %q", got)
 	}
 
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyTab}) // focus the preview
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyTab}) // focus the preview
 	if cur.(Model).focus != focusPreview {
 		t.Fatal("tab did not focus the preview")
 	}
 	from := cur.(Model).srcKind
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if cur.(Model).srcKind == from {
 		t.Error("shift+tab did not switch source while the preview was focused")
 	}
@@ -201,10 +206,6 @@ func TestShiftTabClearsSearchAndWorksFromPreview(t *testing.T) {
 // backgrounds only the gap between segments, so without paintLine the row
 // opens with a terminal-default hole in the band (glaring on Paperback).
 func TestFilterInputPaintedOnHeaderBand(t *testing.T) {
-	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	defer lipgloss.SetColorProfile(old)
-
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var cur tea.Model = New(sampleMemories(), samplePlans(), sampleDocs(), config.Config{})
 	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
@@ -214,7 +215,7 @@ func TestFilterInputPaintedOnHeaderBand(t *testing.T) {
 	}
 
 	th := cur.(Model).theme()
-	lines := strings.Split(cur.(Model).View(), "\n")
+	lines := strings.Split(cur.(Model).View().Content, "\n")
 	if len(lines) < 2 {
 		t.Fatalf("frame too short: %d lines", len(lines))
 	}
@@ -236,7 +237,7 @@ func TestTypeChipUsesTheBadgeLabel(t *testing.T) {
 	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	cur = selectType(t, cur, memory.TypeUnknown)
 
-	chips := chipsLine(cur.(Model).View())
+	chips := chipsLine(cur.(Model).View().Content)
 	if !strings.Contains(chips, "type: other") {
 		t.Errorf("chips row %q: want the badge label %q", chips, typeLabel(memory.TypeUnknown))
 	}

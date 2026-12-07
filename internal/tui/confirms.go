@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/memory"
 	"github.com/ertugrulhaskan/engram/internal/team"
@@ -64,7 +64,7 @@ func (m Model) applyPullPlan(msg pullPlanMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updatePullConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updatePullConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y", "enter":
 		m.mode = modeNormal
@@ -145,7 +145,7 @@ func pluralLine(n int, one, many string) string {
 
 // --- resolve confirm (modeResolveConfirm) ---
 
-func (m Model) updateResolveConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateResolveConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y", "enter":
 		m.mode = modeNormal
@@ -334,7 +334,7 @@ func (m Model) resolveModal() string {
 
 // --- reconcile confirm (modeReconcileConfirm) ---
 
-func (m Model) updateReconcileConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateReconcileConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y", "enter":
 		m.mode = modeNormal

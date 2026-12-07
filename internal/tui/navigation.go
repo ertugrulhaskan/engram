@@ -198,11 +198,7 @@ func (m *Model) syncPreview() {
 	// The sync strip sits between the preview header and the body, so the
 	// viewport shrinks by its rows only while a stateful memory is selected
 	// (resize sets the 3-line-header baseline; this is the sole other writer).
-	if vpH := m.panesH - 3 - m.stripRows(it); vpH >= 1 {
-		m.viewport.Height = vpH
-	} else {
-		m.viewport.Height = 1
-	}
+	m.viewport.SetHeight(max(m.panesH-3-m.stripRows(it), 1))
 	// Index drift applies to memories only; refresh the flag when the selected
 	// project changes (cached by memory dir so it only touches disk on a switch).
 	if it.Kind == "memory" {
@@ -246,16 +242,18 @@ func (m *Model) syncPreview() {
 		body = it.Raw
 	}
 	body = stripFirstHeading(body)
-	// Strip terminal control characters before rendering, not after: glamour
-	// passes an escape sequence embedded in its input straight through to the
-	// output, and /files previews files from repositories the user may only
-	// have cloned. Sanitizing glamour's *output* would instead destroy the
-	// styling it legitimately emits.
+	// Strip terminal control characters before rendering: glamour passes an
+	// escape sequence embedded in its input straight through to the output, and
+	// /files previews files from repositories the user may only have cloned.
+	// Glamour also decodes `&#27;` into an ESC, which that pass cannot see, so
+	// such a reference is rewritten to show as its own text (defuseControlRefs).
+	// The output is then cut down to text and SGR styling (sanitizeRendered):
+	// glamour adds hyperlinks whose targets come from the same untrusted Markdown.
 	body = sanitizeBody(body)
 	rendered := body
 	if m.renderer != nil {
-		if out, err := m.renderer.Render(body); err == nil {
-			rendered = out
+		if out, err := m.renderer.Render(defuseControlRefs(body)); err == nil {
+			rendered = sanitizeRendered(out)
 		}
 	}
 	// Glamour pads its output with leading/trailing blank lines; trim them so

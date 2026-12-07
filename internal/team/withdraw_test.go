@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -111,6 +112,31 @@ func TestLedger(t *testing.T) {
 	addWithdrawn(nl, "Y", "y.md")
 	if w := readWithdrawn(nl); !w["X"] || !w["Y"] {
 		t.Errorf("newline-less ledger fused entries: X=%v Y=%v", w["X"], w["Y"])
+	}
+}
+
+// The id and the slug come from a file a teammate may have written, and git allows
+// a newline in a file name. Neither may add a ledger line of its own: each extra
+// line would be a tombstone for an id the withdrawer never chose.
+func TestLedgerKeepsOneLinePerEntry(t *testing.T) {
+	dir := t.TempDir()
+	if addWithdrawn(dir, "A", "a.md\nVICTIM\tx.md\r\nOTHER\u2028Z") == "" {
+		t.Fatal("a slug with line breaks should still record its id")
+	}
+	if w := readWithdrawn(dir); len(w) != 1 || !w["A"] {
+		t.Errorf("ledger entries = %v, want only A", w)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, withdrawnLedger))
+	if n := strings.Count(string(data), "\n"); n != 1 {
+		t.Errorf("ledger has %d line breaks, want 1: %q", n, data)
+	}
+	for _, id := range []string{"", "B\nVICTIM", "B VICTIM", "B\tVICTIM", "#B", "B\u2028C"} {
+		if addWithdrawn(dir, id, "b.md") != "" {
+			t.Errorf("id %q was written to the ledger", id)
+		}
+	}
+	if w := readWithdrawn(dir); len(w) != 1 {
+		t.Errorf("ledger entries after refused ids = %v, want only A", w)
 	}
 }
 

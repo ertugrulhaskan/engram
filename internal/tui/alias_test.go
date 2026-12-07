@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/team"
@@ -337,9 +337,9 @@ func TestPaletteAliasArg(t *testing.T) {
 	mm := ready(t)
 	remoteless(t, &mm)
 	var m tea.Model = mm
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, ">alias Nimbus")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := m.(Model)
 	if got.mode != modeNormal {
 		t.Errorf("mode after enter = %v, want modeNormal", got.mode)
