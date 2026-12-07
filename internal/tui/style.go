@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
@@ -145,7 +146,8 @@ func sanitizeLine(s string) string {
 // sanitizeBody is sanitizeLine for multi-line markdown on its way *into* the
 // renderer: newlines and tabs survive because markdown uses both structurally.
 // It must run before glamour, never after — glamour's own output is ANSI by
-// design.
+// design. It is not the whole guard: glamour can still put a control character
+// into its output (see sanitizeRendered, which runs on that side).
 func sanitizeBody(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
@@ -158,42 +160,101 @@ func sanitizeBody(s string) string {
 	}, s)
 }
 
-// stripHyperlinks removes every OSC sequence (ESC ] … ended by BEL or ESC \) from
-// glamour's output and keeps the rest, its SGR styling included. Glamour v2 wraps
-// each Markdown link's text and URL in an OSC 8 hyperlink, and the link's target
-// comes from the Markdown, which may be a file from a repository the user has only
-// cloned: `[https://example.com](file:///…)` would make text that reads as one URL
-// open another, of any scheme, in a terminal that follows OSC 8 links. engram keeps
-// what it showed on Glamour 0.8 instead: the link text and its URL as plain styled
-// text, nothing clickable. sanitizeBody already stripped every control character
-// from glamour's input, so the only OSC sequences here are glamour's own, and all of
-// them are hyperlinks.
-func stripHyperlinks(s string) string {
-	if !strings.Contains(s, "\x1b]") {
+// sanitizeRendered is the guard on glamour's *output*: it keeps the text, newlines,
+// tabs and SGR styling (ESC [ … m, the only escape glamour emits on purpose) and
+// drops every other escape sequence and control character.
+//
+// Two things reach glamour's output that sanitizeBody cannot stop on the way in:
+//
+//   - Glamour v2 wraps each Markdown link's text and URL in an OSC 8 hyperlink, and
+//     the target comes from the Markdown, which may be a file from a repository the
+//     user has only cloned: `[https://example.com](file:///…)` would make text that
+//     reads as one URL open another, of any scheme, in a terminal that follows OSC 8
+//     links. engram keeps what it showed on Glamour 0.8 instead: the link text and
+//     its URL as plain styled text, nothing clickable.
+//   - Glamour decodes HTML character references, so `&#27;` in the Markdown, which
+//     is printable ASCII and passes sanitizeBody, becomes a live ESC in the output.
+//     A file could build any sequence that way: a DCS, an APC (a Kitty image), a
+//     cursor move.
+//
+// A string sequence (OSC ESC ], DCS ESC P, SOS ESC X, PM ESC ^, APC ESC _) goes with
+// its payload, up to ESC \ or, for an OSC, BEL. One that never ends, or that runs
+// into another ESC first (which is where a terminal gives up on it too), loses only
+// its two-byte introducer: the rest is then plain text, and stays visible. Without
+// that rule a file could hide text: glamour closes any open hyperlink at the end of
+// each line, and an unfinished OSC would pair with that closer and take everything
+// between them.
+//
+// What it does not do is stop a file hiding its own text: a string sequence the file
+// both opens and closes goes with its payload, and an SGR is kept whoever wrote it.
+// Markdown hides text without any escape (an HTML comment), so that is not the bar:
+// the bar is that nothing but text styling reaches the terminal.
+//
+// A byte that is not valid UTF-8 comes out as U+FFFD, as sanitizeBody's strings.Map
+// writes it. Kept raw, two such bytes could meet across a dropped sequence and form
+// a C1 control (0xC2, a dropped OSC, 0x9B).
+func sanitizeRendered(s string) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r != '\n' && r != '\t' && isTerminalControl(r) }) {
 		return s
 	}
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
-		if s[i] != 0x1b || i+1 == len(s) || s[i+1] != ']' {
-			b.WriteByte(s[i])
-			i++
+		if s[i] != 0x1b {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r == '\n' || r == '\t' || !isTerminalControl(r) {
+				b.WriteRune(r) // not s[i:i+size]: an invalid byte becomes U+FFFD
+			}
+			i += size
 			continue
 		}
-		// Skip to the terminator; an unterminated sequence runs to the end.
-		j := i + 2
-		for j < len(s) {
-			if s[j] == 0x07 {
-				j++
-				break
-			}
-			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
-				j += 2
-				break
-			}
-			j++
+		i++ // the ESC itself is never kept on its own
+		if i == len(s) {
+			break
 		}
-		i = j
+		switch c := s[i]; {
+		case c == '[':
+			// A CSI: parameter bytes 0x30–0x3f, intermediates 0x20–0x2f, one final
+			// byte 0x40–0x7e. Kept only as a plain SGR: digits, ';' and ':' then 'm'.
+			j, sgr := i+1, true
+			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x3f {
+				if !(s[j] >= '0' && s[j] <= '9') && s[j] != ';' && s[j] != ':' {
+					sgr = false
+				}
+				j++
+			}
+			if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+				if sgr && s[j] == 'm' {
+					b.WriteString(s[i-1 : j+1])
+				}
+				j++
+			}
+			i = j
+		case c == ']' || c == 'P' || c == 'X' || c == '^' || c == '_':
+			i++
+			for j := i; j < len(s); j++ {
+				if s[j] == 0x07 && c == ']' {
+					i = j + 1
+					break
+				}
+				if s[j] == 0x1b {
+					if j+1 < len(s) && s[j+1] == '\\' {
+						i = j + 2
+					}
+					break // any other ESC starts a new sequence: this one never ended
+				}
+			}
+		default:
+			// A plain escape: intermediates 0x20–0x2f, then one final byte 0x30–0x7e.
+			j := i
+			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+				j++
+			}
+			if j < len(s) && s[j] >= 0x30 && s[j] <= 0x7e {
+				j++
+			}
+			i = j
+		}
 	}
 	return b.String()
 }

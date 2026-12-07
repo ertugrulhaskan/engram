@@ -221,7 +221,7 @@ func TestPaletteSubIsSanitizedEvenWhenItFits(t *testing.T) {
 // Glamour v2 wraps every Markdown link in an OSC 8 hyperlink whose target is the
 // link's URL, whatever its scheme, so text from a cloned repository could read as
 // one URL and open another. The preview keeps the link text and URL as plain text
-// and drops the hyperlink (stripHyperlinks). The renderer is checked to emit one
+// and drops the hyperlink (sanitizeRendered). The renderer is checked to emit one
 // first, so this test cannot pass just because Glamour stopped making them.
 func TestPreviewDropsMarkdownHyperlinks(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -265,20 +265,110 @@ func TestPreviewDropsMarkdownHyperlinks(t *testing.T) {
 	}
 }
 
-func TestStripHyperlinks(t *testing.T) {
+func TestSanitizeRendered(t *testing.T) {
 	const sgr = "\x1b[38;5;30;4m"
 	cases := []struct{ name, in, want string }{
-		{"no OSC", sgr + "plain\x1b[0m", sgr + "plain\x1b[0m"},
+		{"no escape", "plain\n\ttext 日本", "plain\n\ttext 日本"},
+		{"SGR kept", sgr + "plain\x1b[0m\x1b[m", sgr + "plain\x1b[0m\x1b[m"},
+		{"colon SGR kept", "\x1b[38:2::1:2:3mx", "\x1b[38:2::1:2:3mx"},
 		{"BEL-ended link", "\x1b]8;id=1;file:///x\x07" + sgr + "text\x1b[0m\x1b]8;;\x07 tail", sgr + "text\x1b[0m tail"},
 		{"ST-ended link", "a\x1b]8;;https://e.io\x1b\\b\x1b]8;;\x1b\\c", "abc"},
-		{"lone ESC kept", "a\x1bb", "a\x1bb"},
-		{"trailing ESC kept", "a\x1b", "a\x1b"},
-		{"unterminated runs to the end", "a\x1b]8;;https://e.io", "a"},
 		{"wide runes untouched", "\x1b]8;;u\x07日本\x1b]8;;\x07", "日本"},
+		{"unterminated OSC keeps its text", "a\x1b]8;;https://e.io\ntail", "a8;;https://e.io\ntail"},
+		{"DCS", "a\x1bP1;1|AAAA\x1b\\b", "ab"},
+		{"DCS does not end at BEL", "a\x1bPx\x07y\x1b\\b", "ab"},
+		{"APC", "a\x1b_Ga=T;cGF5\x1b\\b", "ab"},
+		{"PM and SOS", "a\x1b^pm\x1b\\b\x1bXsos\x1b\\c", "abc"},
+		{"unterminated DCS keeps its text", "a\x1bPrest", "arest"},
+		{"an unfinished OSC does not pair with a later one's end", "a\x1b]8;;u b\nc\x1b]8;;\x07d", "a8;;u b\ncd"},
+		{"an unfinished OSC before glamour's own closer", "a \x1b]8;;u\x1b[m b\x1b]8;;\x07\n", "a 8;;u\x1b[m b\n"},
+		{"an unfinished DCS stops at the next ESC", "a\x1bPxy\x1b[1mb\x1b\\c", "axy\x1b[1mbc"},
+		{"CSI that is not SGR", "a\x1b[2Jb\x1b[10;10Hc\x1b[?1049hd", "abcd"},
+		{"CSI with an intermediate", "a\x1b[0 qb", "ab"},
+		{"private-marker m is not SGR", "a\x1b[>4;2mb", "ab"},
+		{"CSI cut short", "a\x1b[12", "a"},
+		{"CSI split by an SGR", "a\x1b[\x1b[m2J", "a\x1b[m2J"},
+		{"plain escapes", "a\x1b7b\x1bcc\x1b(Bd", "abcd"},
+		{"lone ESC", "a\x1b", "a"},
+		{"ESC before a rune past ASCII", "a\x1bé", "aé"},
+		{"invalid UTF-8 becomes U+FFFD", "a\x9bb\xc2", "a\ufffdb\ufffd"},
+		{"bytes cannot join into a C1 across a dropped OSC", "\xc2\x1b]x\x07\x9b2J", "\ufffd\ufffd2J"},
+		{"C0, DEL and C1", "a\x07b\rc\x08d\x7fe\u009bf\u009dg", "abcdefg"},
 	}
 	for _, c := range cases {
-		if got := stripHyperlinks(c.in); got != c.want {
-			t.Errorf("%s: stripHyperlinks(%q) = %q, want %q", c.name, c.in, got, c.want)
+		got := sanitizeRendered(c.in)
+		if got != c.want {
+			t.Errorf("%s: sanitizeRendered(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+		if again := sanitizeRendered(got); again != got {
+			t.Errorf("%s: a second pass changed %q to %q", c.name, got, again)
+		}
+	}
+}
+
+// Glamour decodes HTML character references, so `&#27;` in a file is printable on
+// the way in (sanitizeBody keeps it) and a live ESC on the way out. Only SGR may
+// reach the frame from the preview: no string sequence, no other CSI, no plain
+// escape, no BEL. The renderer is checked to decode one first, so this test cannot
+// pass just because Glamour stopped decoding them.
+func TestPreviewDropsEscapesDecodedFromEntities(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const body = "dcs &#27;P1;1|AAAA&#27;\\ apc &#27;_Ga=T;cGF5&#27;\\ csi &#27;[2J osc &#27;]0;title&#7; one &#27;7 end\n\n" +
+		"- item &#27;^PMDATA&#27;\\ tail\n\n" +
+		"| a |\n|---|\n| &#x1b;Xsos&#x1b;\\ cell |\n\n" +
+		"last &#27;]8;;https://example.com line\n"
+	projDir := "/Users/me/code/cloned"
+	docs := []memory.DocFile{{
+		Path:        projDir + "/.cursor/rules/esc.mdc",
+		Title:       "esc.mdc",
+		Body:        body,
+		Kind:        memory.DocRules,
+		Provider:    memory.ProviderCursor,
+		Scope:       "cloned",
+		ProjectName: "cloned",
+		ProjectDir:  projDir,
+	}}
+	var tm tea.Model = New(nil, nil, docs, config.Config{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	tm = switchVia(tm, "/files")
+	m := tm.(Model)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer")
+	}
+	if sanitizeBody(body) != body {
+		t.Fatal("precondition: the body must pass sanitizeBody unchanged")
+	}
+	raw, err := m.renderer.Render(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, "\x1bP1;1|AAAA\x1b\\") {
+		t.Fatal("precondition: Glamour no longer decodes &#27; into ESC, so this test checks nothing")
+	}
+
+	// Deliberately not ansi.Strip on the frame: that would remove the sequences under test.
+	frame := m.View().Content
+	for i := 0; i < len(frame); i++ {
+		switch c := frame[i]; {
+		case c == 0x1b:
+			j := i + 1
+			if j == len(frame) || frame[j] != '[' {
+				t.Fatalf("an escape that is not a CSI reached the frame: %q", frame[i:min(i+12, len(frame))])
+			}
+			for j++; j < len(frame) && (frame[j] >= '0' && frame[j] <= '9' || frame[j] == ';' || frame[j] == ':'); j++ {
+			}
+			if j == len(frame) || frame[j] != 'm' {
+				t.Fatalf("a CSI that is not SGR reached the frame: %q", frame[i:min(j+1, len(frame))])
+			}
+		case c == 0x07, c == 0x7f:
+			t.Fatalf("control byte %#x reached the frame", c)
+		}
+	}
+	// The text of the unterminated OSC, and the line after it, stay visible.
+	visible := ansi.Strip(frame)
+	for _, want := range []string{"end", "tail", "cell", "https://example.com line"} {
+		if !strings.Contains(visible, want) {
+			t.Errorf("the preview lost %q:\n%s", want, visible)
 		}
 	}
 }

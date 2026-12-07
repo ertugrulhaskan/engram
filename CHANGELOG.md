@@ -95,6 +95,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are; no theme uses them.
 
 ### Security
+- **A previewed file can no longer send escape sequences other than text styling to the
+  terminal.** The
+  preview already stripped control characters from a file before rendering it, but the
+  Markdown renderer decodes HTML character references afterwards, so a file could write
+  `&#27;` and get a live ESC back: enough to build a DCS, an APC (a Kitty image) or a
+  cursor move in a memory pulled from a team store or an instruction file in a cloned
+  repository. engram now also filters what the renderer returns, keeping text and
+  styling codes (SGR) and dropping every other escape sequence and control character. This is not new
+  with the Charm v2 move: the same file got through on Glamour 0.8 as well. The bytes
+  were confirmed to reach the terminal; what a given terminal does with them was not
+  tested.
 - **CI and the release workflow now build with Go 1.27.4** (was 1.27.3), clearing
   GO-2026-6859 in the standard library's `net/http`, which `govulncheck -scan module` was
   failing the `build` job on. `go.mod` still declares the `go 1.26.0` floor. engram runs no

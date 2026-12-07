@@ -962,13 +962,27 @@ deliberately **not** stripped: they are legitimate in right-to-left text, and wh
 enable is visual deception rather than terminal control — a different problem needing a
 different answer than a blanket filter.
 
-Two things the renderer itself would do with untrusted Markdown are switched off. Glamour
-v2 wraps every link in an OSC 8 hyperlink whose target is the link's URL, of any scheme,
-so link text that reads as one URL could open another; `stripHyperlinks` takes the OSC
-sequences off glamour's output (the only ones there are glamour's own, since the input was
-already sanitized) and the link text and URL stay as plain styled text. And the renderer
-is built with images as text only (`rendererOptions`), so an image renders as its alt
-text and path, and glamour never opens the file or fetches a URL it names.
+Sanitizing the input is not enough for the Markdown preview, so glamour's output is
+filtered too: `sanitizeRendered` keeps text, newlines, tabs and SGR styling, and drops
+every other escape sequence and control character. Two things need it. Glamour v2 wraps
+every link in an OSC 8 hyperlink whose target is the link's URL, of any scheme, so link
+text that reads as one URL could open another; with the hyperlink gone, the link text and
+URL stay as plain styled text. And glamour decodes HTML character references, so `&#27;`
+in a file, which is printable and passes the input filter, comes out as a live ESC that
+could start any sequence (a DCS, an APC such as a Kitty image, a cursor move). A string
+sequence that never ends, or that runs into another ESC first, loses only its introducer,
+so it cannot pair with a hyperlink close glamour wrote later and take the text between
+them.
+
+What this filter does not do is stop a file hiding its own text. A string sequence the
+file both opens and closes goes with its payload, and an SGR is kept whoever wrote it.
+Markdown can already hide text without any escape (an HTML comment is not shown), so the
+preview is a rendering of the file, not proof of what it holds; the bar here is that
+nothing but text styling reaches the terminal.
+
+The renderer is also built with images as text only (`rendererOptions`), so an image
+renders as its alt text and path, and glamour never opens the file or fetches a URL it
+names.
 
 
 ### 8.3 Per-source capability (Phase 4, item 4)

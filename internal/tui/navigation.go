@@ -242,17 +242,17 @@ func (m *Model) syncPreview() {
 		body = it.Raw
 	}
 	body = stripFirstHeading(body)
-	// Strip terminal control characters before rendering, not after: glamour
-	// passes an escape sequence embedded in its input straight through to the
-	// output, and /files previews files from repositories the user may only
-	// have cloned. Sanitizing glamour's *output* would instead destroy the
-	// styling it legitimately emits. Only its hyperlinks come off the output
-	// (stripHyperlinks): their targets come from the same untrusted Markdown.
+	// Strip terminal control characters before rendering: glamour passes an
+	// escape sequence embedded in its input straight through to the output, and
+	// /files previews files from repositories the user may only have cloned.
+	// Its output is then cut down to text and SGR styling (sanitizeRendered):
+	// glamour adds hyperlinks whose targets come from the same untrusted
+	// Markdown, and decodes `&#27;` into an ESC that the first pass cannot see.
 	body = sanitizeBody(body)
 	rendered := body
 	if m.renderer != nil {
 		if out, err := m.renderer.Render(body); err == nil {
-			rendered = stripHyperlinks(out)
+			rendered = sanitizeRendered(out)
 		}
 	}
 	// Glamour pads its output with leading/trailing blank lines; trim them so
