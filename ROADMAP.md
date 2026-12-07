@@ -206,6 +206,9 @@ are in scope where a fix needs them.
 - [x] Harden two team-store git calls: literal pathspecs for teammate file names, and
       the rollback after a rebase that drops our commit
 - [x] Fix the palette placeholder being cut off on terminals narrower than 43 columns
+- [x] Move the TUI to the Charm v2 libraries (Bubble Tea, Bubbles, Lip Gloss, Glamour),
+      all four together so the build never holds two Lip Gloss versions. Done after
+      `v0.7.0`; it ships in the next release
 
 - Known limit, not a planned fix: on very narrow terminals a nested quote is not
   indented properly. Widths are the preview pane's, in cells (Glamour's wrap in

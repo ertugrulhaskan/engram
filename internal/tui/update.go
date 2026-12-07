@@ -447,10 +447,12 @@ func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeFilter
 		m.focus = focusList
 		return m, m.search.Focus()
-	case "space":
+	case "space", "shift+space":
 		// Space marks the row for a batch promote — a sharing affordance, so it
 		// follows the Share capability (memories only today: plans and the
 		// read-only files source have nothing to promote).
+		// Bubble Tea v2 asks the terminal to report modified keys, and one that
+		// does sends Space with Shift held as its own key, "shift+space".
 		if !m.caps().Share {
 			return m, nil
 		}

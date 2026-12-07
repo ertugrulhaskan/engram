@@ -152,3 +152,20 @@ func TestReloadClearingLastMarkNilsTheMap(t *testing.T) {
 		t.Error("batchItems outlived the marks that armed them")
 	}
 }
+
+// A terminal that reports modified keys (Kitty protocol, modifyOtherKeys) sends
+// Space with Shift held as "shift+space". It must still mark the row.
+func TestShiftSpaceMarks(t *testing.T) {
+	var m tea.Model = ready(t)
+	first, _ := m.(Model).selected()
+
+	press := tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModShift}
+	if got := press.String(); got != "shift+space" {
+		t.Fatalf("shift+space key reads as %q", got)
+	}
+	m, _ = m.Update(press)
+
+	if !m.(Model).marks[first.Path] {
+		t.Errorf("shift+space did not mark %q", first.Title)
+	}
+}

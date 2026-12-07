@@ -56,11 +56,15 @@ func placeOverlay(x, y int, fg, bg string) string {
 // replaced by spaces for its kept cells, never printed in part, so columns stay
 // aligned.
 //
-// It reads two kinds of escape sequence. A CSI (ESC [ … final byte) is styling: an
-// SGR before the cut joins the active run, a reset clears it. An OSC (ESC ] … ended
+// Escape sequences are read as x/ansi reads them, so they count no cells. A CSI
+// (ESC [ … final byte) is styling: an SGR before the cut joins the active run, a
+// reset clears it. A plain escape is ESC, any intermediates (0x20–0x2f) and one
+// final byte (0x30–0x7e). An ESC inside an unfinished CSI or plain escape starts a
+// new sequence, and one cut short by anything else is dropped without being
+// printed, the rune that cut it short read again as text. An OSC (ESC ] … ended
 // by BEL or ESC \) is a string, whose ']' and text are not a CSI's and must not be
 // counted as cells. Glamour v2 writes one around each Markdown link (OSC 8, a
-// terminal hyperlink); the preview strips those today (stripHyperlinks), so this
+// terminal hyperlink); the preview strips those today (sanitizeRendered), so this
 // is the guard for a frame that holds one anyway, never counting its URI as cells
 // or printing it. The last OSC 8 before the cut is re-emitted with the SGR run,
 // so link text that continues past the cut stays a link; a link closed before the
@@ -136,18 +140,44 @@ func cutLeft(s string, cutWidth int) string {
 		i += size
 		switch state {
 		case esc:
-			seq.WriteRune(r)
-			switch r {
-			case '[':
+			// Nothing engram renders emits a plain escape (ESC, any 0x20–0x2f
+			// intermediates, one final byte in 0x30–0x7e), but it is read the way
+			// ansi.StringWidth reads it, so both halves of a splice agree on width.
+			first := seq.Len() == 1 // r comes straight after the ESC
+			switch {
+			case first && r == '[':
+				seq.WriteRune(r)
 				state = csi
-			case ']', 'P', 'X', '^', '_': // OSC, and DCS, SOS, PM, APC, read the same way
+			case first && (r == ']' || r == 'P' || r == 'X' || r == '^' || r == '_'):
+				// OSC, and DCS, SOS, PM, APC, read the same way
+				seq.WriteRune(r)
 				state = osc
 				belEnds = r == ']' // only an OSC may end at BEL; the others need ESC \
-			default: // a two-character escape; nothing engram renders emits one
+			case r >= 0x20 && r <= 0x2f: // an intermediate byte: the final is still to come
+				seq.WriteRune(r)
+			case r >= 0x30 && r <= 0x7e: // the final byte
+				seq.WriteRune(r)
 				endSeq(false)
+			case r == 0x1b: // a new ESC drops the unfinished escape and starts over
+				seq.Reset()
+				seq.WriteRune(r)
+			default:
+				// Anything else is not part of the escape (a control byte, or a
+				// rune past ASCII, which takes cells): drop the unfinished escape
+				// and read the rune again as text. The escape's bytes are not
+				// written out: a terminal handed a bare ESC would take the next
+				// rune as its final byte and draw one cluster fewer than counted.
+				state = text
+				i -= size
 			}
 			continue
 		case csi:
+			if r == 0x1b { // a new ESC drops the unfinished CSI and starts over
+				state = esc
+				seq.Reset()
+				seq.WriteRune(r)
+				continue
+			}
 			seq.WriteRune(r)
 			// A CSI sequence ends at the first byte in 0x40–0x7e AFTER the '['
 			// introducer. '[' itself (0x5b) is in that range but must NOT be

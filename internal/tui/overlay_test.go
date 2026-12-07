@@ -36,7 +36,7 @@ func TestCutLeftWidth(t *testing.T) {
 }
 
 // Glamour v2 draws a Markdown link as an OSC 8 hyperlink (ESC ] 8 ; params ; URI,
-// ended by BEL or ESC \). The preview strips them (stripHyperlinks), but if a frame
+// ended by BEL or ESC \). The preview strips them (sanitizeRendered), but if a frame
 // holds one, a dialog's right edge can cut a line inside it. cutLeft must skip the whole sequence (it is not visible text: its ']' is not a
 // CSI terminator, which counted the URI as cells and printed it in the frame), and
 // re-open a link that is still open at the cut, as it re-emits the active SGR run, so
@@ -89,6 +89,50 @@ func TestCutLeftSkipsStringSequences(t *testing.T) {
 					t.Errorf("ESC %s: cutLeft(_, %d) shows the sequence's payload: %q", intro, cut, vis)
 				}
 			}
+		}
+	}
+}
+
+// A plain escape is ESC, any intermediates (0x20–0x2f) and one final byte
+// (0x30–0x7e), as x/ansi reads it. Nothing engram renders emits one, but a stray
+// ESC must not make cutLeft disagree with ansi.StringWidth, which measures the
+// splice's left half: a rune past ASCII after ESC still takes its cells, the
+// intermediates and the final take none, and a second ESC starts over.
+// Before, ESC swallowed whatever single rune came next.
+func TestCutLeftPlainEscapes(t *testing.T) {
+	for _, line := range []string{
+		"ab\x1bécd",       // ESC, then a 1-cell rune past ASCII
+		"ab\x1b世cd",       // ESC, then a 2-cell rune
+		"ab\x1b(Bcd",      // ESC ( B: one intermediate, one final
+		"ab\x1b cd",       // ESC SP c: the space is an intermediate, c the final
+		"ab\x1b\x1b[1mcd", // ESC, then a whole CSI
+		"ab\x1b7cd",       // ESC 7: a two-character escape
+		"ab\x1b",          // ESC at the end of the line
+		"ab\x1b[\x1b[mcd", // an ESC inside an unfinished CSI starts a new one
+		"ab\x1b[1\x1b[2mcd",
+		"ab\x1b(\x1b[1mcd", // and inside an unfinished plain escape
+	} {
+		full := ansi.StringWidth(line)
+		for cut := 0; cut <= full; cut++ {
+			got := cutLeft(line, cut)
+			if w := ansi.StringWidth(got); w != full-cut {
+				t.Errorf("cutLeft(%q, %d) width = %d, want %d: %q", line, cut, w, full-cut, got)
+			}
+		}
+	}
+	if got := cutLeft("ab\x1b\x1b[1mcd", 3); got != "\x1b[1md" {
+		t.Errorf("cutLeft lost the SGR after a stray ESC: %q", got)
+	}
+	// An escape cut short is not printed: a terminal handed the bare ESC would take
+	// the next rune as its final byte, and draw one cluster fewer than was counted.
+	for in, want := range map[string]string{
+		"abcd\x1bécd":      "bcdécd",
+		"abcd\x1b(écd":     "bcdécd",
+		"abcd\x1b\x1b7cd":  "bcd\x1b7cd",
+		"abcd\x1b[\x1b7cd": "bcd\x1b7cd",
+	} {
+		if got := cutLeft(in, 1); got != want {
+			t.Errorf("cutLeft(%q, 1) = %q, want %q", in, got, want)
 		}
 	}
 }
