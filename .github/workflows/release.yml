@@ -12,6 +12,21 @@ permissions:
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    # The approval gate. A job that names an environment waits for that
+    # environment's protection rules before it starts, and before it can read any
+    # secret, so with "Required reviewers" set on `release` (repo Settings >
+    # Environments) a pushed tag publishes nothing until it is approved. Without
+    # this line a `v*` tag alone ran the job with the tap token. The rule lives in
+    # the repo's settings, not in this file: GitHub creates a missing environment
+    # with no rules, and then this line gates nothing.
+    #
+    # What this line cannot do: a tag runs the workflow file of the commit it
+    # points at, so a tag on a commit that has dropped this line runs ungated.
+    # That takes write access to the repo. Closing it is a settings change as
+    # well: keep the tap token as a secret of the `release` environment, so a job
+    # that does not name the environment cannot read it. CONTRIBUTING.md
+    # ("Releasing") has the one-time setup.
+    environment: release
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

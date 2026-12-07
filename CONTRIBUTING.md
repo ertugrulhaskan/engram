@@ -219,7 +219,23 @@ To cut a release:
    git tag -a vX.Y.Z -m "engram vX.Y.Z"
    git push origin vX.Y.Z
    ```
-4. The `release` workflow first verifies that `HOMEBREW_TAP_TOKEN` can actually
+4. **Approve the run.** The `release` job names the `release` GitHub Environment, so
+   with "Required reviewers" set on it the tag publishes nothing until the run is
+   approved in the Actions tab; the job cannot read `HOMEBREW_TAP_TOKEN` before that.
+   The rule is a repo setting, not part of the workflow file, and it is a one-time
+   setup: Settings > Environments > `release` (create it if it is not there) >
+   Required reviewers. **Until that is set the line gates nothing**: GitHub creates a
+   missing environment with no rules and the job runs straight away, as it did
+   before.
+
+   The line alone is a gate against a tag pushed by accident or too early, not
+   against someone with write access: a tag runs the workflow file of the commit it
+   points at, so a tag on a commit that has dropped the `environment:` line runs with
+   no approval. To close that, store `HOMEBREW_TAP_TOKEN` as a secret of the `release`
+   environment instead of the repository, so a job that does not name the environment
+   cannot read it; `verify-tap-token.yml` then needs the same `environment:` line to
+   keep reading it.
+5. The `release` workflow first verifies that `HOMEBREW_TAP_TOKEN` can actually
    write the Homebrew tap, and **stops before publishing anything** if it cannot.
    GoReleaser creates the GitHub Release first and pushes the cask last, so without
    that gate a bad token yields a live release with a stale cask needing manual
@@ -236,7 +252,7 @@ To cut a release:
    (macOS / Linux / Windows × amd64/arm64), creates the GitHub Release with
    archives + checksums, and pushes an updated cask (`Casks/engram.rb`) to the Homebrew
    tap.
-5. Deploy the site, so the version strings from step 2 actually reach visitors —
+6. Deploy the site, so the version strings from step 2 actually reach visitors —
    deploys are manual and are *not* triggered by `git push` or by the release
    workflow:
    ```sh

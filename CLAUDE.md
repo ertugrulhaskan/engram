@@ -96,4 +96,6 @@ The repo is public: a tagged release ships binaries and the Homebrew tap, and th
 served at engram.im from Cloudflare Pages. **Don't run the publish steps unprompted.**
 Pushing a `v*` tag fires the GoReleaser workflow and cuts a public release, so do it only
 when the maintainer explicitly asks, and push the *specific* tag, never `git push --tags`.
+The `release` job names the `release` GitHub Environment; it only waits for approval
+once "Required reviewers" is set on that environment in the repo's settings.
 Mechanics: SPEC §9 and the "Releasing" section of CONTRIBUTING.md.
