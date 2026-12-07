@@ -245,13 +245,14 @@ func (m *Model) syncPreview() {
 	// Strip terminal control characters before rendering: glamour passes an
 	// escape sequence embedded in its input straight through to the output, and
 	// /files previews files from repositories the user may only have cloned.
-	// Its output is then cut down to text and SGR styling (sanitizeRendered):
-	// glamour adds hyperlinks whose targets come from the same untrusted
-	// Markdown, and decodes `&#27;` into an ESC that the first pass cannot see.
+	// Glamour also decodes `&#27;` into an ESC, which that pass cannot see, so
+	// such a reference is rewritten to show as its own text (defuseControlRefs).
+	// The output is then cut down to text and SGR styling (sanitizeRendered):
+	// glamour adds hyperlinks whose targets come from the same untrusted Markdown.
 	body = sanitizeBody(body)
 	rendered := body
 	if m.renderer != nil {
-		if out, err := m.renderer.Render(body); err == nil {
+		if out, err := m.renderer.Render(defuseControlRefs(body)); err == nil {
 			rendered = sanitizeRendered(out)
 		}
 	}

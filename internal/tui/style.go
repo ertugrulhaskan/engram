@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -160,6 +162,51 @@ func sanitizeBody(s string) string {
 	}, s)
 }
 
+// controlRef matches a numeric character reference, decimal or hex. The ";" is
+// optional because not every decoder asks for it.
+var controlRef = regexp.MustCompile(`&#(?:[xX][0-9a-fA-F]+|[0-9]+);?`)
+
+// defuseControlRefs rewrites every numeric character reference that names a
+// control character (`&#27;`, `&#x1b;`, `&#7;`) so the Markdown renderer shows it
+// as the text it is written as, and never decodes it into the character. It runs
+// on the body after sanitizeBody and only on the way into glamour.
+//
+// Without it a file writes its own escape sequences in printable ASCII, which
+// sanitizeBody keeps. sanitizeRendered drops all of them but SGR, and SGR is the
+// one glamour's own styling is made of, so it cannot be told apart there: a file
+// could conceal text (`&#27;&#91;8m`, or `&#27;[8m` in a code span) or colour it
+// as the background, and the preview is where a reader checks what a file from a
+// teammate or a cloned repository says. Shown as `&#27;[8m`, it is what the
+// reader should see.
+//
+// The "&" becomes `&amp;`, which every decoder turns back into "&" exactly once.
+// Where glamour decodes nothing (a fenced or indented code block, a link target)
+// the rewrite is therefore visible as `&amp;#27;`. That is accepted: telling those
+// places apart here would mean parsing Markdown the way glamour does, and getting
+// a fence wrong would let the reference through.
+// Tab and newline are left alone, as sanitizeBody leaves them; 0x80–0x9f are too,
+// since decoders map those to printable Windows-1252 characters (`&#151;` is an
+// em dash) and sanitizeRendered drops a real C1 anyway.
+func defuseControlRefs(s string) string {
+	if !strings.Contains(s, "&#") {
+		return s
+	}
+	return controlRef.ReplaceAllStringFunc(s, func(ref string) string {
+		digits, base := strings.TrimSuffix(ref[2:], ";"), 10
+		if digits[0] == 'x' || digits[0] == 'X' {
+			digits, base = digits[1:], 16
+		}
+		// A number past 32 bits names no character, but it is rewritten too: a
+		// decoder that wraps on overflow (Go's html.UnescapeString, which glamour
+		// uses for a code span) reads &#4294967323; (2^32+27) as ESC.
+		n, err := strconv.ParseUint(digits, base, 32)
+		if err == nil && (n == '\t' || n == '\n' || (n >= 0x20 && n != 0x7f)) {
+			return ref // provably not a control character
+		}
+		return "&amp;" + ref[1:]
+	})
+}
+
 // sanitizeRendered is the guard on glamour's *output*: it keeps the text, newlines,
 // tabs and SGR styling (ESC [ … m, the only escape glamour emits on purpose) and
 // drops every other escape sequence and control character.
@@ -185,10 +232,10 @@ func sanitizeBody(s string) string {
 // each line, and an unfinished OSC would pair with that closer and take everything
 // between them.
 //
-// What it does not do is stop a file hiding its own text: a string sequence the file
-// both opens and closes goes with its payload, and an SGR is kept whoever wrote it.
-// Markdown hides text without any escape (an HTML comment), so that is not the bar:
-// the bar is that nothing but text styling reaches the terminal.
+// It is the second guard for that case, not the first: defuseControlRefs stops a
+// file's `&#27;` becoming an ESC at all, and has to, because an SGR is kept here
+// whoever wrote it. This one holds for whatever else puts a control character
+// into glamour's output.
 //
 // A byte that is not valid UTF-8 comes out as U+FFFD, as sanitizeBody's strings.Map
 // writes it. Kept raw, two such bytes could meet across a dropped sequence and form

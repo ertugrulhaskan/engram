@@ -372,3 +372,87 @@ func TestPreviewDropsEscapesDecodedFromEntities(t *testing.T) {
 		}
 	}
 }
+
+// A file must not be able to style its own text in the preview: a conceal code or
+// a foreground equal to the background hides text from the reader, in the place
+// where a pulled or cloned file is checked. sanitizeRendered cannot stop that (it
+// keeps SGR, which glamour's own styling is made of), so a reference to a control
+// character is never decoded (defuseControlRefs) and is shown as written. The two
+// forms marked "live" produced a working ESC [ 8 m before, which the precondition
+// checks, so this test cannot pass just because Glamour changed.
+func TestPreviewShowsControlReferencesAsText(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var tm tea.Model = New(nil, nil, nil, config.Config{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	m := tm.(Model)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer")
+	}
+	cases := []struct {
+		name, body, shown string
+		live              bool
+	}{
+		{"plain text", "a &#27;[8mhidden&#27;[0m b\n", "&#27;[8mhidden", false},
+		{"code span", "`&#27;[8mhidden`\n", "&#27;[8mhidden", true},
+		{"bracket as a reference", "&#27;&#91;8mhidden\n", "&#27;[8mhidden", true},
+		{"hex, upper case", "`&#x1B;[8mhidden`\n", "&#x1B;[8mhidden", false},
+		{"no semicolon", "`&#27[8mhidden`\n", "&#27[8mhidden", false},
+		{"leading zeros", "`&#0027;[8mhidden`\n", "&#0027;[8mhidden", false},
+		{"past 32 bits, decimal", "`&#4294967323;[8mhidden`\n", "&#4294967323;[8mhidden", true},
+		{"past 32 bits, hex", "`&#x100000001b;[8mhidden`\n", "&#x100000001b;[8mhidden", true},
+		{"heading", "# &#27;&#91;8mhidden\n", "&#27;[8mhidden", false},
+		{"table cell", "| &#27;&#91;8mhidden |\n|---|\n| x |\n", "&#27;[8mhidden", false},
+		{"colour pair", "&#27;&#91;30;40mhidden\n", "&#27;[30;40mhidden", false},
+		{"inline HTML", "<span>&#27;&#91;8mhidden</span>\n", "&#27;[8mhidden", false},
+		{"already escaped", "`&amp;#27;[8mhidden`\n", "&#27;[8mhidden", false},
+	}
+	for _, c := range cases {
+		if sanitizeBody(c.body) != c.body {
+			t.Fatalf("%s: precondition: the body must pass sanitizeBody unchanged", c.name)
+		}
+		if c.live {
+			raw, err := m.renderer.Render(c.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(sanitizeRendered(raw), "\x1b[8m") {
+				t.Fatalf("%s: precondition: Glamour no longer turns this into a conceal code, so the case checks nothing", c.name)
+			}
+		}
+		raw, err := m.renderer.Render(defuseControlRefs(c.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := sanitizeRendered(raw)
+		for _, bad := range []string{"\x1b[8m", "\x1b[30;40m"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s: the file's own %q reached the preview", c.name, bad)
+			}
+		}
+		if vis := ansi.Strip(out); !strings.Contains(vis, c.shown) {
+			t.Errorf("%s: preview shows %q, want it to contain %q", c.name, strings.TrimSpace(vis), c.shown)
+		}
+	}
+}
+
+func TestDefuseControlRefs(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"&#27;[8m", "&amp;#27;[8m"},
+		{"&#x1b;&#X1B;&#7;&#0;&#127;&#x7f;", "&amp;#x1b;&amp;#X1B;&amp;#7;&amp;#0;&amp;#127;&amp;#x7f;"},
+		{"&#27[8m and &#x1b", "&amp;#27[8m and &amp;#x1b"},
+		{"&#0027; &#000000000027;", "&amp;#0027; &amp;#000000000027;"},
+		// Not control characters: left exactly as written.
+		{"&#9;&#10;&#32;&#65;&#x41;&#151;&#169;&#128512;", "&#9;&#10;&#32;&#65;&#x41;&#151;&#169;&#128512;"},
+		{"&amp; &lt; AT&T &#; &#x; &#xZZ; &#1114111;", "&amp; &lt; AT&T &#; &#x; &#xZZ; &#1114111;"},
+		// Past 32 bits: a decoder that wraps reads these as ESC (2^32+27).
+		{"&#4294967323; &#x100000001b; &#99999999999999999999;", "&amp;#4294967323; &amp;#x100000001b; &amp;#99999999999999999999;"},
+		{"no references at all", "no references at all"},
+		// Already escaped: the text still shows the reference.
+		{"&amp;#27;", "&amp;#27;"},
+	}
+	for _, c := range cases {
+		if got := defuseControlRefs(c.in); got != c.want {
+			t.Errorf("defuseControlRefs(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
