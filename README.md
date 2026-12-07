@@ -337,9 +337,9 @@ engram's config lives at `~/.config/engram/config.json` (open it with
 | `scanRoots` | extra directories to look for projects in — see [`/files`](#files--read-only-view-of-your-instruction-files) | — |
 | `projectAliases` | memory dir → alias, for projects with no git remote — set with `>alias <name>`, see [Team sharing](#team-sharing) | — |
 
-The secret scan matches known key formats, secret-ish variable names, and values
-that simply look generated — a guard, not a guarantee, so treat the override as a
-real decision.
+The secret scan matches known key formats, secret-ish variable names, credentials in
+an `Authorization` header or after `curl -u`, and values that simply look generated —
+a guard, not a guarantee, so treat the override as a real decision.
 
 A `config.json` that isn't valid JSON **stops startup**, naming the file and the
 fault (an empty file counts as absent), rather than being silently replaced by defaults: once the file carries

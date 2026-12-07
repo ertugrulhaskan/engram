@@ -50,6 +50,9 @@ var rules = []rule{
 	{"stripe-secret-key", regexp.MustCompile(`[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`), false},
 	{"google-api-key", regexp.MustCompile(`AIza[0-9A-Za-z_-]{35}`), false},
 	{"slack-token", regexp.MustCompile(`xox[baprs]-[0-9A-Za-z-]{10,}`), false},
+	// An app-level token has its own prefix, and its long hex tail keeps it under
+	// the entropy bar, so without a rule it passed all three layers.
+	{"slack-app-token", regexp.MustCompile(`\bxapp-\d+-[A-Z0-9]+-\d+-[A-Za-z0-9]{32,}\b`), false},
 	{"slack-webhook", regexp.MustCompile(`https://hooks\.slack\.com/services/[A-Za-z0-9/]+`), false},
 	{"url-credentials", regexp.MustCompile(`[a-z][a-z0-9+.-]*://[^\s:/@]*:[^\s/@]+@`), false},
 	{"private-key-block", regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----`), false},
@@ -172,6 +175,21 @@ func scanSegments(segs []segment, scope Scope) []Finding {
 						providerHit = true
 					}
 				}
+			}
+		}
+		// Token shapes too loose for a bare regex, each confirmed by a check on
+		// the match (checkedToken), then credentials named by where they sit, not
+		// by a key: an Authorization header and curl's -u user:password.
+		if !namedHit {
+			if name, m := checkedToken(seg.text); m != "" {
+				out = append(out, Finding{Rule: name, Line: seg.line, Match: redact(m)})
+				namedHit = true
+			}
+		}
+		if !namedHit {
+			if name, m := contextCredential(seg.text); m != "" {
+				out = append(out, Finding{Rule: name, Line: seg.line, Match: redact(m)})
+				namedHit = true
 			}
 		}
 		// The second assignment rule, for what the first's base64-only 12+ value

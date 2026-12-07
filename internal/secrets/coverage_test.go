@@ -1,9 +1,18 @@
 package secrets
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 )
+
+// discordFixture builds a string in the shape of a Discord bot token for the
+// given bot id: base64url of the id, a 6-character part, a 27-character part. It
+// is assembled here and not written out, like the other provider fixtures below,
+// so the source holds nothing a secret scanner would take for a real token.
+func discordFixture(id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(id)) + "." + strings.Repeat("Ab", 3) + "." + strings.Repeat("Zn9", 9)
+}
 
 // Credentials the scanner used to miss, so the promote guard waved them into a
 // shared git repo where a leak is effectively permanent. Each is a common real
@@ -53,6 +62,30 @@ func TestScanCatchesFormerlyMissedCredentials(t *testing.T) {
 		{"dot and parens inside", `password: P@ss.word(1)x`},
 		{"call-like inside", `password: Abc.def(1)!`},
 		{"getenv inside", `password: Mygetenv123!`},
+		// Shapes with no secret-named key, so no layer saw them.
+		{"slack app-level token", "slack app token xapp-1-A0ABC12DEF3-1000000000042-" + strings.Repeat("0123456789abcdef", 4)},
+		{"gitlab runner token", "runner registered with glrt-" + strings.Repeat("Ab3_", 5)},
+		{"basic auth header, then a full stop", `send Authorization: Basic YWRtaW46aHVudGVyMg==. then retry`},
+		{"basic auth header, in brackets", `[Authorization: Basic YWRtaW46aHVudGVyMg==]!`},
+		{"discord bot token", "bot token " + discordFixture("198622483471925248")},
+		{"basic auth header", `curl -H 'Authorization: Basic ZGVwbG95OnE3WGs5TG0yUnA0' https://ci.example.com`},
+		{"basic auth header, unpadded", `Authorization: Basic YWRtaW46aHVudGVyMg`},
+		{"bearer header, short hex", `Authorization: Bearer 8f3a9c1e7b2d4a6f5e0c`},
+		{"token scheme header", `"Authorization": "Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b"`},
+		{"curl -u", `Run: curl -u admin:S3cr3tP4ssw0rd https://api.example.com/v1`},
+		{"curl --user, quoted", `curl -s --user "deploy:q7Xk9Lm2Rp4" https://ci.example.com`},
+		{"curl -u after a URL with a query string", `curl "https://api.example.com/x?a=1&b=2" -u admin:S3cr3tP4ssw0rd`},
+		{"curl -u after a pipe into curl", `echo hi | curl -d @- https://api.example.com -u admin:S3cr3tP4ssw0rd`},
+		{"bearer header, twelve characters", `curl -H "Authorization: Bearer abcDEF123456" https://api.example.com`},
+		{"bearer header, digits only", `Authorization: Bearer 123456789012345678901234`},
+		{"bearer header, sixteen digits", `Authorization: Bearer 1234567890123456`},
+		{"bearer header, before a line continuation", `curl -H "Authorization: Bearer 8f3a9c1e7b2d4a6f5e0c\` + "\n" + `  https://api.example.com`},
+		{"curl -u, letters only", `curl -u admin:correcthorsebattery https://api.example.com`},
+		{"bearer header, letters only", `Authorization: Bearer abcdefghijklmnopqrstuvwxyzabcdef`},
+		{"bearer header, a UUID", `Authorization: Bearer 550e8400-e29b-41d4-a716-446655440000`},
+		{"bearer header, then a full stop", `use Authorization: Bearer 8f3a9c1e7b2d4a6f5e0c.`},
+		{"discord bot token, 17-digit id", "bot token " + discordFixture("12345678901234567")},
+		{"pw key", `db login: pw: Summer2024!x`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -95,6 +128,52 @@ func TestScanLeavesSecretTalkAlone(t *testing.T) {
 		`  refresh(tokens: TokenSet): Promise<TokenSet>`,
 		`token = getSecret()`,
 		`password: fetchPassword()`,
+		// Authorization headers and curl -u that hold no credential.
+		`Authorization: Bearer $TOKEN`,
+		`Authorization: Bearer ${ACCESS_TOKEN}`,
+		`Authorization: Bearer <token>`,
+		`Authorization: Bearer {access_token}`,
+		`-H "Authorization: Bearer $(gcloud auth print-access-token)"`,
+		`Authorization: Bearer your-access-token-here`,
+		`Authorization: Bearer access_token_from_login`,
+		`Authorization: Basic <base64 of user:password>`,
+		`Authorization: Basic dXNlcjpwYXNzd29yZA==`,     // user:password, the documentation example
+		`Authorization: Basic dXNlcm5hbWU6cGFzc3dvcmQ=`, // username:password
+		`the Authorization header carries a Bearer token issued at login`,
+		`Basic infrastructure-as-code setup, see the Bearer flow below`,
+		`curl -u user:password https://api.example.com`,
+		`curl -u "$USER:$PASS" https://api.example.com`,
+		`curl -u username:<password> https://api.example.com`,
+		`curl -u admin: https://api.example.com`,
+		`curl -sS -u "${CI_USER}:${CI_TOKEN}" https://ci.example.com`,
+		`curl https://example.com/a:b -o out.txt`,
+		`pw: 100`,
+		// The Discord shape on a dotted identifier: 25 characters, 6, then 27 or more.
+		`MyApplicationConfigLoader.method.someLongFunctionNameThatGoesOnAndOn is logged`,
+		`NotificationServiceClient.Method.handleIncomingWebhookPayloadForUser`,
+		// glrt- followed by hyphenated prose, not a generated body.
+		`the glrt-registration-token-flow-for-runners-is documented`,
+		// Placeholders that carry a number.
+		`Authorization: Bearer YOUR_API_TOKEN_HERE_1234`,
+		`Authorization: Bearer example-token-12345678`,
+		`Authorization: Token your_token_goes_here_42`,
+		// Command substitutions, and a value too short to be a bearer token.
+		`curl -H "Authorization: Bearer $(vault-read-token)" https://api.example.com`,
+		`curl -u admin:$(get-password) https://api.example.com`,
+		`curl -u "admin:$(pass show ci/deploy)" https://api.example.com`,
+		`Authorization: Bearer token123`,
+		`Authorization: Bearer [YOUR_ACCESS_TOKEN]`,
+		// A hyphenated phrase after the scheme, with a digit in it.
+		`the Authorization: Bearer flow-with-refresh-tokens-v2 is used`,
+		`Authorization: Bearer token_from_step_3_above`,
+		// One word, however long.
+		`Authorization: Bearer internationalization`,
+		`Authorization: Bearer your-token-here-abc\`,
+		// Words that stand in for a curl password.
+		`curl -u admin:changeme https://api.example.com`,
+		`curl -u myuser:mypassword https://api.example.com`,
+		`curl -u user:your-password-here https://api.example.com`,
+		`Authorization: Bearer {{access_token}}`,
 	}
 	for _, c := range clean {
 		if fs := Scan(c, ScopeSecrets); len(fs) != 0 {

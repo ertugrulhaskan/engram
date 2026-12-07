@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"encoding/base64"
 	"regexp"
 	"strings"
 	"unicode"
@@ -93,8 +94,8 @@ func mixedSecretAssignment(s string) string {
 }
 
 // keyNamesSecret reports whether an identifier names a secret: it contains a
-// secret keyword, or one of its segments is exactly "pass" or "pwd" — so DB_PASS
-// and dbPwd count, while bypass, passport and compass do not.
+// secret keyword, or one of its segments is exactly "pass", "pwd" or "pw" — so
+// DB_PASS, dbPwd and "pw:" count, while bypass, passport and compass do not.
 func keyNamesSecret(key string) bool {
 	lk := strings.ToLower(key)
 	for _, k := range secretKeywords {
@@ -103,7 +104,7 @@ func keyNamesSecret(key string) bool {
 		}
 	}
 	for _, seg := range identSegments(key) {
-		if seg == "pass" || seg == "pwd" {
+		if seg == "pass" || seg == "pwd" || seg == "pw" {
 			return true
 		}
 	}
@@ -231,4 +232,230 @@ func distinctRunes(s string) int {
 		seen[r] = true
 	}
 	return len(seen)
+}
+
+// authHeader finds an HTTP Authorization header with its scheme and credential,
+// as a memory quotes one from a curl command or a request dump. It is anchored on
+// the header name: "Basic" and "Bearer" alone are ordinary words ("Basic
+// infrastructure-as-code"), and a rule on them would fire on prose.
+var authHeader = regexp.MustCompile("(?i:authorization)[\"']?\\s*[:=]\\s*[\"']?\\s*((?i:basic|bearer|token))\\s+([^\\s\"'`]{8,})")
+
+// curlUser finds curl's -u / --user argument, user:password, anywhere after curl
+// on the line: a URL with a query string ("?a=1&b=2") often comes first, so the
+// gap may hold any character. The password runs to the next whitespace or quote.
+var curlUser = regexp.MustCompile("\\bcurl\\b.*?\\s(?:-u|--user)[\\s=]+[\"']?([^\\s\"':]+):([^\\s\"'`]{6,})")
+
+// bearerMinLen is the shortest Bearer or Token value reported. Under it, a word
+// with a digit after the scheme ("Bearer token123") is as likely as a credential.
+const bearerMinLen = 12
+
+// commandSubstitution reports a value that opens a shell command substitution:
+// `Bearer $(vault-read-token)`, `curl -u admin:$(pass show ci)`. The value is cut
+// at the first space, so only the opening is there to go by. Checked for these
+// two positions only, and not added to codeShapes: after a secret-named key,
+// "$(" can open a real password, and that layer reports it.
+func commandSubstitution(v string) bool { return strings.HasPrefix(v, "$(") }
+
+// bracedPlaceholder reports a value wrapped whole in one pair of braces or
+// square brackets, the way API docs write a slot: `Bearer {access_token}`,
+// `Bearer [YOUR_TOKEN]`. codeShapes has the <…> and {{…}} forms; these two are
+// checked for a bearer value only, where a generated token never has the shape.
+var bracedPlaceholder = regexp.MustCompile(`^(?:\{[^{}]*\}|\[[^\[\]]*\])$`)
+
+// bearerCredential reports whether v, the value after a Bearer or Token scheme,
+// reads as a credential. The header already says what the value is, so the
+// question is only whether it is a real one:
+//
+//   - not a reference or a placeholder, in any of the shapes above;
+//   - not a hyphenated phrase ("the Authorization: Bearer flow-with-refresh-
+//     tokens-v2 is used"): three or more separator-joined pieces of which at most
+//     one is not a plain word;
+//   - and either a letter with a digit or symbol (plausibleSecretValue), or a
+//     single unbroken run that test alone would turn away: digits only, or
+//     letters only when long enough to be generated (bearerPlainMinLen).
+func bearerCredential(v string) bool {
+	v = strings.TrimRight(v, ",;):.\\") // sentence punctuation, or a shell line continuation
+	if len(v) < bearerMinLen || commandSubstitution(v) || bracedPlaceholder.MatchString(v) ||
+		codeReference(v) || placeholder(v) || referenceValue(v) || numberedPlaceholder(v) || phrase(v) {
+		return false
+	}
+	if plausibleSecretValue(v) {
+		return true
+	}
+	// What is left has no letter-plus-digit mix: digits only, or letters only.
+	// Digits are never a word, so they count from the ordinary minimum; letters
+	// need the longer run.
+	digits, letters := true, true
+	for _, r := range v {
+		switch {
+		case r >= '0' && r <= '9':
+			letters = false
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+			digits = false
+		default:
+			return false
+		}
+	}
+	return digits || (letters && len(v) >= bearerPlainMinLen)
+}
+
+// curlPassword reports whether v, the password half of curl's -u user:password,
+// is a real one. The position already says it is a password, so a value made of
+// letters alone counts (correcthorsebattery), which plausibleSecretValue would
+// turn away. Only what is plainly not a password is left out: a reference, a
+// placeholder, a command substitution, or a word that stands in for one.
+func curlPassword(v string) bool {
+	v = strings.TrimRight(v, ",;)\\")
+	if len(v) < 6 || commandSubstitution(v) || codeReference(v) || placeholder(v) || referenceValue(v) || numberedPlaceholder(v) {
+		return false
+	}
+	switch strings.ToLower(v) {
+	case "password", "passwd", "secret", "apikey", "api_key", "api-key", "mypassword", "changeme":
+		return false
+	}
+	return true
+}
+
+// bearerPlainMinLen is the shortest all-letter bearer value reported: long enough
+// that it is not a word ("internationalization" is 20 letters).
+const bearerPlainMinLen = 24
+
+// phrase reports a value that is words joined by separators and not a token: at
+// least three pieces, all but at most one of them letters only and in one case.
+// A generated value mixes digits or cases inside its pieces, so a UUID or a
+// dotted token is not a phrase.
+func phrase(v string) bool {
+	pieces := strings.FieldsFunc(v, func(r rune) bool { return r == '-' || r == '_' || r == '.' })
+	if len(pieces) < 3 {
+		return false
+	}
+	words := 0
+	for _, p := range pieces {
+		if p == strings.ToLower(p) || p == strings.ToUpper(p) {
+			if !strings.ContainsFunc(p, func(r rune) bool { return !unicode.IsLetter(r) }) {
+				words++
+			}
+		}
+	}
+	return words >= len(pieces)-1
+}
+
+// contextCredential returns the first credential on s that is named by its
+// position, with the rule that names it, or "". A value has to read as a secret
+// (plausibleSecretValue), so `Authorization: Bearer $TOKEN`, `Bearer <token>`,
+// `curl -u user:password` and `curl -u "$USER:$PASS"` stay clean, and so do a
+// placeholder that carries a number (`Bearer YOUR_API_TOKEN_HERE_1234`) and a
+// command substitution (`Bearer $(vault-read-token)`).
+func contextCredential(s string) (rule, match string) {
+	for _, m := range authHeader.FindAllStringSubmatch(s, -1) {
+		if strings.EqualFold(m[1], "basic") {
+			if basicCredential(m[2]) {
+				return "http-authorization-header", m[0]
+			}
+			continue
+		}
+		if bearerCredential(m[2]) {
+			return "http-authorization-header", m[0]
+		}
+	}
+	for _, m := range curlUser.FindAllStringSubmatch(s, -1) {
+		if curlPassword(m[2]) {
+			return "curl-user-password", m[0]
+		}
+	}
+	return "", ""
+}
+
+// basicCredential reports whether v is the value of a Basic Authorization header
+// that holds a real credential: base64 that decodes to printable user:password,
+// with a password that is not a placeholder word. Decoding is what keeps this
+// precise, since base64 of ASCII sits under the entropy bar and has no other
+// mark. The documentation example user:password decodes to a placeholder and
+// stays clean.
+func basicCredential(v string) bool {
+	// The match runs to the next whitespace or quote, so the punctuation of the
+	// sentence around it comes along ("…Basic YWRtaW46aHVudGVyMg==. then retry").
+	v = strings.TrimRightFunc(v, func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '+' || r == '/' || r == '=')
+	})
+	raw, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		if raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(v, "=")); err != nil {
+			return false
+		}
+	}
+	_, pass, ok := strings.Cut(string(raw), ":")
+	if !ok || len(pass) < 4 {
+		return false
+	}
+	for _, r := range pass {
+		if r < 0x20 || r > 0x7e {
+			return false // not text: v was not base64 of a credential
+		}
+	}
+	switch strings.ToLower(pass) {
+	case "password", "passwd", "pass", "secret", "token":
+		return false
+	}
+	return !placeholder(pass) && !referenceValue(pass) && !codeReference(pass)
+}
+
+// numberedPlaceholder reports a placeholder or a reference that carries digits,
+// which placeholder and referenceValue both let through on purpose: under a
+// secret-named key a digit is what separates Yourbaby123! from your-token-here.
+// A bearer token is generated, not chosen, so there the words decide:
+// YOUR_API_TOKEN_HERE_1234 and example-token-12345678 are filler.
+func numberedPlaceholder(v string) bool {
+	letters := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return -1
+		}
+		return r
+	}, v)
+	letters = strings.Trim(letters, "_-.")
+	if letters == "" {
+		return false // all digits: nothing left to read as words
+	}
+	return placeholder(letters) || referenceValue(letters)
+}
+
+// discordToken is the shape of a Discord bot token: three dot-joined base64url
+// parts (the bot's id, a timestamp, an HMAC). The dots split it into runs shorter
+// than the entropy layer reads, so only its shape can catch it. The shape alone
+// also fits a dotted identifier (MyApplicationConfigLoader.method.someLongName…),
+// so checkedToken decodes the first part: in a token it is the bot's numeric id,
+// 17 to 20 digits, which is 23 to 27 base64 characters (the pattern takes 23–26).
+var discordToken = regexp.MustCompile(`\b([MNO][A-Za-z0-9_-]{22,25})\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}`)
+
+// gitlabRunnerToken is glrt- and a generated body. The body's alphabet includes
+// "-", so hyphenated prose fits it too ("the glrt-registration-token-flow-for-
+// runners"); checkedToken asks for a digit, which a generated body of 20 or more
+// characters has and a phrase does not.
+var gitlabRunnerToken = regexp.MustCompile(`\bglrt-([0-9A-Za-z_-]{20,})`)
+
+// checkedToken returns the first token on s whose shape is too loose to report on
+// a regex alone, once a check on the match confirms it, with its rule name; or "".
+func checkedToken(s string) (rule, match string) {
+	for _, m := range discordToken.FindAllStringSubmatch(s, -1) {
+		id, err := base64.RawURLEncoding.DecodeString(m[1])
+		if err != nil || len(id) < 15 {
+			continue
+		}
+		digits := true
+		for _, c := range id {
+			if c < '0' || c > '9' {
+				digits = false
+				break
+			}
+		}
+		if digits {
+			return "discord-bot-token", m[0]
+		}
+	}
+	for _, m := range gitlabRunnerToken.FindAllStringSubmatch(s, -1) {
+		if strings.ContainsAny(m[1], "0123456789") {
+			return "gitlab-token", m[0]
+		}
+	}
+	return "", ""
 }
