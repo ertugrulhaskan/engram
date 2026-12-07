@@ -101,11 +101,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Markdown renderer decodes HTML character references afterwards, so a file could write
   `&#27;` and get a live ESC back: enough to build a DCS, an APC (a Kitty image) or a
   cursor move in a memory pulled from a team store or an instruction file in a cloned
-  repository. engram now also filters what the renderer returns, keeping text and
-  styling codes (SGR) and dropping every other escape sequence and control character. This is not new
+  repository. A code span, or a bracket written as `&#91;`, even let it build a conceal
+  or colour code that hid text from the preview. A reference to a control character is
+  now shown as the text it is written as (`&#27;`) and never decoded, and engram also
+  filters what the renderer returns, keeping text and styling codes (SGR) and dropping
+  every other escape sequence and control character. In a fenced code block or a link
+  target, where nothing is decoded, such a reference now shows as `&amp;#27;`. This is not new
   with the Charm v2 move: the same file got through on Glamour 0.8 as well. The bytes
   were confirmed to reach the terminal; what a given terminal does with them was not
   tested.
+- **The secret scan catches six more credential shapes** that had no secret-named key
+  for it to go by, so a memory holding one was promoted with no prompt: an
+  `Authorization: Basic …` header (when the base64 decodes to a `user:password`), an
+  `Authorization: Bearer …` or `Token …` header (12 characters or more),
+  `curl -u user:password`, a Slack app-level token (`xapp-…`), a Discord bot token, and
+  a GitLab runner token (`glrt-…`). A `pw:` key now counts as a password key too.
+  Headers and commands that hold no credential stay clean (`Bearer $TOKEN`,
+  `Bearer <token>`, `Bearer $(vault-read-token)`, `curl -u user:password`, the
+  `dXNlcjpwYXNzd29yZA==` documentation example). A password written in a plain
+  sentence is still not caught.
+- **A pulled file cannot add lines to the withdraw ledger.** git allows a newline in a
+  file name, and withdrawing a memory wrote its name into `.engram-withdrawn`, where
+  each extra line is a tombstone for another id. Control characters in the name are now
+  written as spaces, and a memory whose engram id cannot sit on one ledger line is
+  refused before anything is removed or synced. This needed write access to the team
+  store, which already allows editing the ledger directly.
+- **The release job names a GitHub Environment** (`release`), so a `v*` tag can be made
+  to wait for approval before the job starts or reads the Homebrew tap token. It gates
+  nothing until "Required reviewers" is set on that environment in the repo's settings,
+  and it stops an early or accidental tag, not someone with write access, until the
+  token is also stored as a secret of that environment (CONTRIBUTING, "Releasing").
 - **CI and the release workflow now build with Go 1.27.4** (was 1.27.3), clearing
   GO-2026-6859 in the standard library's `net/http`, which `govulncheck -scan module` was
   failing the `build` job on. `go.mod` still declares the `go 1.26.0` floor. engram runs no

@@ -457,7 +457,12 @@ filename. The id is assigned once, on the first promote.
   touching the store** — if the frontmatter can't be safely rewritten, withdraw refuses
   up front and leaves the memory fully shared, rather than removing the store copy and
   then failing the reset (which would strand the memory as `! missing`). Commit + push
-  both the removal and the tombstone. Only
+  both the removal and the tombstone. The ledger is line-based and both of its
+  fields come from a file a teammate may have written, so neither may break a line:
+  a memory whose engram id is empty, starts with `#`, or holds whitespace or a
+  control character is **refused before anything is removed or synced**, and control
+  characters in the file name (git allows a newline in one) are written as spaces.
+  Otherwise a withdrawal could add tombstones for ids the withdrawer never chose. Only
   the `owner` (the promoter's git email) may withdraw — an **advisory guardrail**,
   not enforcement, since anyone with push access can bypass it. When either side of
   that comparison is unknown — the memory records no `owner`, or this machine has no
@@ -605,17 +610,32 @@ key formats, JWTs, `scheme://user:pass@` URLs) regardless of the variable name;
 The name layer has two value rules: a base64-shaped value of 12+ characters, and
 (`assign.go`) a value of 8+ characters running to the next space or quote that mixes a
 letter with a digit or symbol — the password shape the first rule's alphabet cannot
-see — under a key that also counts `credential` or a `pass`/`pwd` segment (`DB_PASS`,
-not `bypass`). Both skip references and placeholders (`${VAR}`, `process.env.X`,
+see — under a key that also counts `credential` or a `pass`/`pwd`/`pw` segment
+(`DB_PASS`, `pw:`, not `bypass`). Both skip references and placeholders (`${VAR}`, `process.env.X`,
 `config.apiKey`, `<your-token>`, `xxxx`, and an identifier-shaped value — CONSTANT_CASE
 or dotted — that names the secret word with no digit, like `DB_PASSWORD_FROM_VAULT`),
 each matched by its whole shape rather than a substring, so config and code that merely
 mention a secret stay clean while a value that happens to contain the word
 (`mysecretpassword`, `MySecretPassword`, `Yourbaby123!`) is still reported. A Markdown
-bold key (`**Password:** …`) counts as a key. Prefix-only
-token formats (GitLab, Shopify, DigitalOcean, Mailgun, Twilio API key, Hugging Face,
-npm) sit with the value-shape rules; a bare 32- or 64-hex value gets none, since it
-is indistinguishable from a git SHA or file hash. And **by entropy** (below), for the
+bold key (`**Password:** …`) counts as a key. Two credentials are named by where they
+sit, since neither has a secret-named key (`contextCredential`): an HTTP `Authorization`
+header (`Basic` when its base64 decodes to `user:password` with a password that is not a
+placeholder word, so the documentation example `dXNlcjpwYXNzd29yZA==` stays clean;
+`Bearer`/`Token` when the value is 12+ characters and is not a reference, a
+placeholder or a hyphenated phrase; an unbroken run of letters alone counts from 24
+characters), and curl's `-u`/`--user user:password`, where any password counts that is
+not a reference, a placeholder or a stand-in word (`password`, `changeme`). A value that opens
+a command substitution (`$(…)`) is a reference in both. Both are anchored on the header name or on `curl`: `Basic`
+and `Bearer` alone are ordinary words. Prefix-only
+token formats (GitLab, Slack app-level `xapp-`, Shopify, DigitalOcean, Mailgun, Twilio
+API key, Hugging Face, npm) sit with the value-shape rules. Two shapes are too loose
+for a regex alone and are reported only after a check on the match (`checkedToken`): a
+three-part Discord bot token, whose first part must decode to the bot's numeric id (a
+dotted identifier fits the shape too), and a GitLab runner token `glrt-`, whose body
+must hold a digit (hyphenated prose fits it too). A `Bearer` placeholder that carries a
+number (`YOUR_API_TOKEN_HERE_1234`) is judged by its words and stays clean. A bare
+32- or 64-hex value gets no rule, since it is indistinguishable from a git SHA or file
+hash. And **by entropy** (below), for the
 value neither of those can see. All three run
 **twice**: once over physical lines, and once over *logical* ones,
 with the line breaks that merely wrap a value removed — so a credential split by a
@@ -645,7 +665,8 @@ it is the number to reach for before retuning either constant.
 **Still not exhaustive.** The entropy layer deliberately misses hex-encoded secrets
 (they score like the identifiers they are indistinguishable from) and anything
 under 28 characters, and the word veto rejects a genuine key about once in 12,000
-at worst. It's a guard paired with the informed override, not a guarantee; treat the
+at worst. A password written in a sentence ("the password is hunter2xyz") has no key,
+no format and no position to go by, and is not caught. It's a guard paired with the informed override, not a guarantee; treat the
 override as a real decision, not a rubber stamp.
 
 ### Sync-status (shown as badges in the list)
@@ -974,11 +995,22 @@ sequence that never ends, or that runs into another ESC first, loses only its in
 so it cannot pair with a hyperlink close glamour wrote later and take the text between
 them.
 
-What this filter does not do is stop a file hiding its own text. A string sequence the
-file both opens and closes goes with its payload, and an SGR is kept whoever wrote it.
-Markdown can already hide text without any escape (an HTML comment is not shown), so the
-preview is a rendering of the file, not proof of what it holds; the bar here is that
-nothing but text styling reaches the terminal.
+That filter keeps SGR whoever wrote it, since glamour's own styling is SGR too, so
+on its own it would let a file style its text: a conceal code (`&#27;&#91;8m`, or
+`&#27;[8m` in a code span, where glamour's own styling does not break the sequence up)
+or a foreground equal to the background, hiding text in the one place a reader checks
+what a pulled or cloned file says. So the reference is stopped before it is decoded:
+`defuseControlRefs` rewrites every numeric character reference that names a control
+character (decimal or hex, with or without its `;`) so that it is shown as the text it
+is written as, and one whose number runs past 32 bits as well, since a decoder that
+wraps on overflow reads `&#4294967323;` as ESC. Tab and newline are left alone, and so are 0x80–0x9f, which decoders map
+to printable Windows-1252 characters (`&#151;` is an em dash). With no ESC of the
+file's own, every sequence in the output is glamour's, and `sanitizeRendered` is the
+second guard, not the only one. A fenced code block and a link target do not decode
+references at all, so there the rewrite shows as `&amp;#27;`.
+
+Hiding text without any escape is still possible (an HTML comment is not shown), so
+the preview is a rendering of the file, not proof of what it holds.
 
 The renderer is also built with images as text only (`rendererOptions`), so an image
 renders as its alt text and path, and glamour never opens the file or fetches a URL it
