@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // withdrawnLedger is a file at the store root recording engram ids that have been
@@ -55,10 +56,23 @@ func readWithdrawn(dir string) map[string]bool {
 // addWithdrawn records id (with a human-readable slug) in the ledger unless it is
 // already there. It returns the ledger's store-relative path when the file
 // changed (so the caller can stage it), or "" when nothing changed.
+//
+// Both values come from a memory file a teammate may have written: the id from
+// its frontmatter and the slug from its file name, and git allows a newline in a
+// file name. The ledger is line-based, so a line break in either would add
+// entries of the writer's choosing, each one a tombstone for some other id. The
+// slug is only a label, so its control characters become spaces; an id the
+// ledger cannot hold on one line (ledgerID) is not written at all.
 func addWithdrawn(dir, id, slug string) string {
-	if ledgerIsSymlink(dir) || readWithdrawn(dir)[id] {
+	if !ledgerID(id) || ledgerIsSymlink(dir) || readWithdrawn(dir)[id] {
 		return ""
 	}
+	slug = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, slug)
 	p := filepath.Join(dir, withdrawnLedger)
 	existing, _ := os.ReadFile(p) // absent/unreadable → empty, treated as no prior entries
 	var b strings.Builder
@@ -74,6 +88,17 @@ func addWithdrawn(dir, id, slug string) string {
 		return ""
 	}
 	return withdrawnLedger
+}
+
+// ledgerID reports whether id can be a ledger entry: readWithdrawn takes the first
+// whitespace-separated field of a line as the id and skips a line starting with
+// "#", so an id that is empty, starts with "#", or holds whitespace or a control
+// character would be read back as something else, or as several entries.
+func ledgerID(id string) bool {
+	if id == "" || strings.HasPrefix(id, "#") {
+		return false
+	}
+	return !strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 // removeWithdrawn drops id from the ledger (used when an id is re-promoted). It
