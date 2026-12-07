@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -55,7 +55,7 @@ func sampleDocs() []memory.DocFile {
 
 func render(m Model, w, h int) string {
 	um, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
-	return um.(Model).View()
+	return um.(Model).View().Content
 }
 
 // TestRender is a smoke test for the View pipeline at several sizes. Run with
@@ -84,9 +84,9 @@ func TestRender(t *testing.T) {
 	// column and theme switching.
 	var cur tea.Model = New(sampleMemories(), samplePlans(), nil, config.Config{})
 	cur, _ = cur.Update(tea.WindowSizeMsg{Width: 100, Height: 26})
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")})
+	cur, _ = cur.Update(textKey("g"))
+	cur, _ = cur.Update(textKey("2"))
 	if testing.Verbose() {
-		fmt.Printf("\n========== grouped by type · Paperback ==========\n%s\n", cur.(Model).View())
+		fmt.Printf("\n========== grouped by type · Paperback ==========\n%s\n", cur.(Model).View().Content)
 	}
 }

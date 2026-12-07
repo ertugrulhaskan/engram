@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/secrets"
@@ -25,13 +25,13 @@ var sgr = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // matches production.
 func TestDialogBoxesUniformWidth(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	runes := func(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+	runes := func(s string) tea.KeyPressMsg { return textKey(s) }
 	for _, w := range []int{64, 80, 100, 140} {
 		var tm tea.Model = New(sampleMemories(), samplePlans(), nil, config.Config{})
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		base := tm.(Model)
 		cw := base.boxWidth()
-		open := func(k tea.KeyMsg) Model { m, _ := base.Update(k); return m.(Model) }
+		open := func(k tea.KeyPressMsg) Model { m, _ := base.Update(k); return m.(Model) }
 
 		// Team/drift dialogs can't be opened through their key flows without a
 		// live store, so their state is injected; they carry no inputs, so the
@@ -50,7 +50,7 @@ func TestDialogBoxesUniformWidth(t *testing.T) {
 		team1.driftDangling = []string{"gone.md"}
 
 		boxes := map[string]string{
-			"palette":  open(tea.KeyMsg{Type: tea.KeyCtrlP}).paletteBox(),
+			"palette":  open(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}).paletteBox(),
 			"new":      open(runes("n")).newModal(),
 			"confirm":  open(runes("d")).confirmModal(),
 			"help":     open(runes("?")).helpModal(),
@@ -120,7 +120,7 @@ func TestResolveModalFitsFrame(t *testing.T) {
 		}
 		// The footer is the row a too-tall modal loses first, so assert the
 		// rendered view still carries it rather than trusting the arithmetic.
-		if !strings.Contains(sgr.ReplaceAllString(m.View(), ""), "open $EDITOR") {
+		if !strings.Contains(sgr.ReplaceAllString(m.View().Content, ""), "open $EDITOR") {
 			t.Errorf("%s: the resolve confirm's footer is missing from the view", what)
 		}
 	}

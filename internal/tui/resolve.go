@@ -3,7 +3,7 @@ package tui
 import (
 	"os/exec"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // resolveFinishedMsg reports that the $EDITOR conflict-resolution session exited.

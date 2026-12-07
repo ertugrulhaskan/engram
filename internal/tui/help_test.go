@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
@@ -18,11 +18,11 @@ func TestHelpOverlay(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 
 	// `?` opens the help overlay.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	m, _ = m.Update(textKey("?"))
 	if got := m.(Model).mode; got != modeHelp {
 		t.Fatalf("after `?`, mode = %v, want modeHelp", got)
 	}
-	out := m.(Model).View()
+	out := m.(Model).View().Content
 	for _, want := range []string{"Keybindings", "palette", "team:", "engram v9.9.9", "MIT"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help overlay missing %q", want)
@@ -39,7 +39,7 @@ func TestHelpOverlay(t *testing.T) {
 	}
 
 	// Any key dismisses it.
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := m.(Model).mode; got != modeNormal {
 		t.Fatalf("after dismiss, mode = %v, want modeNormal", got)
 	}

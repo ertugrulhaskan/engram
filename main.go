@@ -8,7 +8,7 @@ import (
 	"runtime/debug"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -110,7 +110,7 @@ func main() {
 		return
 	}
 
-	p := tea.NewProgram(tui.New(mems, plans, docs, cfg).WithVersion(appVersion()), tea.WithAltScreen())
+	p := tea.NewProgram(tui.New(mems, plans, docs, cfg).WithVersion(appVersion()))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "engram: "+err.Error())
 		os.Exit(1)

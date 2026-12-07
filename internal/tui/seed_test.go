@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -56,7 +56,7 @@ func TestPaletteAssistant(t *testing.T) {
 	lookPath = func(bin string) string { return "/usr/bin/" + bin }
 
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, "@")
 	got := m.(Model)
 	if len(got.palRows) != len(assistants) {
@@ -87,9 +87,9 @@ func TestPaletteAssistantDispatchMissingBinary(t *testing.T) {
 	lookPath = func(string) string { return "" }
 
 	var m tea.Model = ready(t)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, "@")
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := m.(Model)
 	if got.mode != modeNormal {
 		t.Errorf("palette did not close (mode=%v)", got.mode)

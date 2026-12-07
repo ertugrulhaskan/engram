@@ -4,11 +4,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -29,14 +30,20 @@ type Model struct {
 	cursor int   // index into rows; always points at a rowMemory
 	top    int   // first visible row index (scroll offset)
 
-	viewport     viewport.Model
-	search       textinput.Model
-	palette      textinput.Model // command palette input (Ctrl+P)
-	palRows      []palItem       // palette candidates
-	palCursor    int             // selected palette candidate
-	palTop       int             // first visible palette candidate (scroll)
-	input        textinput.Model // new-memory title
-	renderer     *glamour.TermRenderer
+	viewport  viewport.Model
+	search    textinput.Model
+	palette   textinput.Model // command palette input (Ctrl+P)
+	palRows   []palItem       // palette candidates
+	palCursor int             // selected palette candidate
+	palTop    int             // first visible palette candidate (scroll)
+	input     textinput.Model // new-memory title
+	renderer  *glamour.TermRenderer
+	// colorProfile is the terminal's colour profile, as Bubble Tea v2 reports it
+	// in a ColorProfileMsg at start-up (and again if it learns the terminal can do
+	// more). Rendering never reads it: Bubble Tea downsamples the frame itself.
+	// Only the dialog scrim does (dimFrame), which stays truecolor-only. Unknown
+	// until the message arrives, so the scrim is off until then.
+	colorProfile colorprofile.Profile
 	previewCache map[string]string         // rendered body keyed by path; cleared on resize/theme/reload
 	previewPath  string                    // path the preview viewport is showing; its scroll resets only when this changes
 	syncStates   map[string]team.SyncState // memory path -> team sync state; recomputed on load/reload
@@ -169,15 +176,12 @@ func (m Model) WithVersion(v string) Model {
 // read-only docs, applying persisted settings (theme, editor override).
 func New(mems []memory.Memory, plans []plan.Plan, docs []memory.DocFile, cfg config.Config) Model {
 	themeIdx := resolveThemeIdx(cfg.Theme)
-	t := themes[themeIdx]
 	// The poll's scanRoots fallback starts from the config already read here,
 	// rather than from a zero Config until the first tick lands (see seedConfig).
 	seedConfig(cfg)
 
 	se := textinput.New()
 	se.Prompt = "/ "
-	se.PromptStyle = fgb(t.Accent)
-	se.Cursor.Style = fg(t.Accent)
 	se.CharLimit = 64
 
 	pal := textinput.New()
@@ -190,7 +194,7 @@ func New(mems []memory.Memory, plans []plan.Plan, docs []memory.DocFile, cfg con
 	ti := textinput.New()
 	ti.Prompt = "› "
 	ti.CharLimit = 120
-	ti.Width = 44 // bound the visible field so dialogs stay dialog-sized
+	ti.SetWidth(44) // bound the visible field so dialogs stay dialog-sized
 
 	aliases, aliasDropped := team.CleanAliases(cfg.ProjectAliases)
 	m := Model{
@@ -221,24 +225,41 @@ func New(mems []memory.Memory, plans []plan.Plan, docs []memory.DocFile, cfg con
 func (m Model) theme() Theme { return themes[m.themeIdx] }
 
 // styleInputs (re)applies theme colors to the text inputs. The palette and
-// new-memory inputs live inside opaque dialogs, so their text/placeholder/cursor
+// new-memory inputs live inside opaque dialogs, so their text and placeholder
 // carry the panel background; the filter input sits on the normal surface.
+// Bubbles v2 keeps a focused and a blurred style set and switches on focus; both
+// get the same styles here, as Bubbles v1 had one set for both states. Its cursor
+// takes only a colour (the panel background under it is the one paintLine
+// re-asserts before it, as it was in v1, where the cursor style carried it).
 func (m *Model) styleInputs() {
 	t := m.theme()
 	panel := lipgloss.Color(t.Sel)
-	m.search.PromptStyle = fgb(t.Accent)
-	m.search.Cursor.Style = fg(t.Accent)
 	// Explicit text colors: the filter input sits on the header band (painted
 	// t.Bg2 by sourceStrip), so terminal-default foreground text could be
 	// invisible on it (white on Paperback's near-white).
-	m.search.TextStyle = fg(t.Fg)
-	m.search.PlaceholderStyle = fg(t.Faint)
-	m.palette.PlaceholderStyle = fg(t.Dim).Background(panel)
-	m.palette.TextStyle = fg(t.Fg).Background(panel)
-	m.palette.Cursor.Style = fg(t.Accent).Background(panel)
-	m.input.PromptStyle = fgb(t.Accent).Background(panel)
-	m.input.TextStyle = fg(t.Fg).Background(panel)
-	m.input.Cursor.Style = fg(t.Accent).Background(panel)
+	m.search.SetStyles(inputStyles(fgb(t.Accent), fg(t.Fg), fg(t.Faint), t.Accent))
+	m.palette.SetStyles(inputStyles(lipgloss.NewStyle(), fg(t.Fg).Background(panel), fg(t.Dim).Background(panel), t.Accent))
+	m.input.SetStyles(inputStyles(fgb(t.Accent).Background(panel), fg(t.Fg).Background(panel), bubblesPlaceholder, t.Accent))
+}
+
+// bubblesPlaceholder is the placeholder style Bubbles gives a text input by default
+// (colour 240). The new-memory input sets no placeholder, so it never shows; it is
+// kept so that input's styles stay what they were.
+var bubblesPlaceholder = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+// inputStyles builds a text input's styles: the same prompt, text and placeholder
+// styles focused and blurred, and a steady block cursor in cursorColor (hex). It
+// does not blink: Update does not route the cursor's blink messages back to the
+// inputs, so it never blinked on Bubbles v1 either, and saying so keeps Focus from
+// scheduling a blink nobody receives. A suggestion takes the placeholder style;
+// engram offers none.
+func inputStyles(prompt, text, placeholder lipgloss.Style, cursorColor string) textinput.Styles {
+	st := textinput.StyleState{Prompt: prompt, Text: text, Placeholder: placeholder, Suggestion: placeholder}
+	return textinput.Styles{
+		Focused: st,
+		Blurred: st,
+		Cursor:  textinput.CursorStyle{Color: lipgloss.Color(cursorColor), Shape: tea.CursorBlock},
+	}
 }
 
 // applyTheme switches the active theme by index for this session — restyles

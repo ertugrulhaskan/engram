@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/source"
 )
@@ -13,9 +13,9 @@ import (
 // switchVia drives the palette to the named source ("/plans", "/files") on
 // any model — the same route a user takes, so the switch itself stays covered.
 func switchVia(m tea.Model, name string) tea.Model {
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, name)
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	return m
 }
 
@@ -57,7 +57,7 @@ func TestPlansViewAndDeleteOnly(t *testing.T) {
 		}
 		before := m.status
 		var tm tea.Model = m
-		tm, cmd := tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		tm, cmd := tm.Update(textKey(key))
 		got := tm.(Model)
 		if got.mode != modeNormal {
 			t.Errorf("key %q changed mode to %v on plans (want silent no-op)", key, got.mode)
@@ -74,7 +74,7 @@ func TestPlansViewAndDeleteOnly(t *testing.T) {
 
 	m := toSource(t, "/plans")
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	tm, _ = tm.Update(textKey("d"))
 	if got := tm.(Model); got.mode != modeConfirm {
 		t.Errorf("d on plans gave mode %v, want modeConfirm (delete is granted)", got.mode)
 	}
@@ -120,7 +120,7 @@ func TestDeleteExecutorFailsClosed(t *testing.T) {
 		m.rows[m.cursor].item.Path = tmp
 		m.mode = modeConfirm
 		var tm tea.Model = m
-		tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+		tm, _ = tm.Update(textKey("y"))
 		got := tm.(Model)
 		if _, err := os.Stat(tmp); err != nil {
 			t.Fatalf("y on a %s row removed the file: %v", kind, err)
@@ -142,7 +142,7 @@ func TestCreateExecutorFailsClosed(t *testing.T) {
 	m.mode = modeNew
 	m.input.SetValue("stray")
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	got := tm.(Model)
 	if want := "can't create from this source"; got.status != want {
 		t.Errorf("status %q, want %q", got.status, want)
@@ -159,7 +159,7 @@ func TestEscLeavesHiddenMarksAlone(t *testing.T) {
 	m := toSource(t, "/plans")
 	m.marks = map[string]bool{"/x/a.md": true, "/x/b.md": true}
 	var tm tea.Model = m
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	got := tm.(Model)
 	if len(got.marks) != 2 {
 		t.Errorf("esc on plans cleared hidden marks: %d left, want 2", len(got.marks))

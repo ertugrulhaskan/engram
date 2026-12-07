@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/secrets"
 )
@@ -13,7 +13,7 @@ func oneFinding() []secrets.Finding {
 	return []secrets.Finding{{Rule: "aws-access-key-id", Line: 1, Match: "AKIA••••"}}
 }
 
-func runeKey(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+func runeKey(s string) tea.KeyPressMsg { return textKey(s) }
 
 // A clean scan promotes; a dirty scan under the default block policy opens the
 // override modal instead and holds the scanned path + placement + findings.

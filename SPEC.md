@@ -962,6 +962,14 @@ deliberately **not** stripped: they are legitimate in right-to-left text, and wh
 enable is visual deception rather than terminal control — a different problem needing a
 different answer than a blanket filter.
 
+Two things the renderer itself would do with untrusted Markdown are switched off. Glamour
+v2 wraps every link in an OSC 8 hyperlink whose target is the link's URL, of any scheme,
+so link text that reads as one URL could open another; `stripHyperlinks` takes the OSC
+sequences off glamour's output (the only ones there are glamour's own, since the input was
+already sanitized) and the link text and URL stay as plain styled text. And the renderer
+is built with images as text only (`rendererOptions`), so an image renders as its alt
+text and path, and glamour never opens the file or fetches a URL it names.
+
 
 ### 8.3 Per-source capability (Phase 4, item 4)
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -156,6 +156,46 @@ func sanitizeBody(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// stripHyperlinks removes every OSC sequence (ESC ] … ended by BEL or ESC \) from
+// glamour's output and keeps the rest, its SGR styling included. Glamour v2 wraps
+// each Markdown link's text and URL in an OSC 8 hyperlink, and the link's target
+// comes from the Markdown, which may be a file from a repository the user has only
+// cloned: `[https://example.com](file:///…)` would make text that reads as one URL
+// open another, of any scheme, in a terminal that follows OSC 8 links. engram keeps
+// what it showed on Glamour 0.8 instead: the link text and its URL as plain styled
+// text, nothing clickable. sanitizeBody already stripped every control character
+// from glamour's input, so the only OSC sequences here are glamour's own, and all of
+// them are hyperlinks.
+func stripHyperlinks(s string) string {
+	if !strings.Contains(s, "\x1b]") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] != 0x1b || i+1 == len(s) || s[i+1] != ']' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		// Skip to the terminator; an unterminated sequence runs to the end.
+		j := i + 2
+		for j < len(s) {
+			if s[j] == 0x07 {
+				j++
+				break
+			}
+			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+				j += 2
+				break
+			}
+			j++
+		}
+		i = j
+	}
+	return b.String()
 }
 
 // clip truncates s to at most w display columns (measuring wide runes

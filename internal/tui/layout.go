@@ -1,9 +1,10 @@
 package tui
 
 import (
-	"github.com/charmbracelet/bubbles/viewport"
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/styles"
+	"charm.land/bubbles/v2/viewport"
+	"charm.land/glamour/v2"
+	glamouransi "charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
 )
 
 func (m *Model) resize(w, h int) {
@@ -33,12 +34,9 @@ func (m *Model) resize(w, h int) {
 	if m.panesH < 6 {
 		m.panesH = 6
 	}
-	m.search.Width = m.listW - 4
-	if m.search.Width < 1 {
-		m.search.Width = 1
-	}
-	m.palette.Width = palInputWidth(m.boxWidth())
-	m.input.Width = m.previewW
+	m.search.SetWidth(max(m.listW-4, 1))
+	m.palette.SetWidth(palInputWidth(m.boxWidth()))
+	m.input.SetWidth(m.previewW)
 	m.previewCache = nil // width changed — rendered bodies must re-wrap
 
 	vpH := m.panesH - 3 // preview header is 3 lines (title, meta, blank); syncPreview subtracts the sync strip band when shown
@@ -52,11 +50,11 @@ func (m *Model) resize(w, h int) {
 	// terminal on narrow terminals.
 	innerW := viewportWidth(m.previewW)
 	if !m.ready {
-		m.viewport = viewport.New(innerW, vpH)
+		m.viewport = viewport.New(viewport.WithWidth(innerW), viewport.WithHeight(vpH))
 		m.ready = true
 	} else {
-		m.viewport.Width = innerW
-		m.viewport.Height = vpH
+		m.viewport.SetWidth(innerW)
+		m.viewport.SetHeight(vpH)
 	}
 	m.buildRenderer()
 	m.ensureVisible()
@@ -68,10 +66,12 @@ func (m *Model) resize(w, h int) {
 // the list text (which is offset 2 by its bullet) and never in the same column.
 const quoteIndent = 4
 
-// quoteMinWrap is the narrowest Glamour wrap (glamourW) that holds a quote indented
-// by quoteIndent: the two document margins, the indent, and 2 cells of text (measured
-// on Glamour 0.8: quote lines stay aligned from 10 up with margin 2, and not reliably
-// below).
+// quoteMinWrap is the narrowest Glamour wrap (glamourW) at which a quote keeps its
+// quoteIndent indent: the two document margins, the indent, and 2 cells of text.
+// Measured on Glamour v2.1.0 with margin 2: a quote stays aligned at its indent from
+// glamourW 9 up (1 cell of text); Glamour drops the indent itself at 6-8 and indents
+// only the first line at 5. 10 is kept from Glamour 0.8, one cell above the measured
+// 9, so a quote at 9 sits at the margin too (a pane 11 wide, which nobody reads in).
 func quoteMinWrap(margin int) int { return 2*margin + quoteIndent + 2 }
 
 // glamourStyle returns the renderer option for a theme's Glamour style.
@@ -83,30 +83,27 @@ func quoteMinWrap(margin int) int { return 2*margin + quoteIndent + 2 }
 // theme styles, which TestGlamourStyleChangesOnlyBlockquote proves.
 //
 // Glamour 1.0 and v2.1.0 mis-wrap a quote whose indent token draws a bar (a word
-// spills onto a bar-less line; measured 2026-12-06 on 1.0.0 and v2.1.0). To
-// reproduce: put a │ IndentToken back below, bump Glamour to the version under
-// test, and run TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped. So no theme may
-// use a bar if engram is to move off Glamour 0.8, and applying this to every
-// standard style means a new theme cannot get a bar back through its style name. A
-// name Glamour does not know falls back to WithStandardStyle, with no override; the
-// tests fail if a theme names one.
+// spills onto a bar-less line; measured 2026-12-06 on 1.0.0 and v2.1.0, and again on
+// v2.1.0 after the move to v2). To reproduce: put a │ IndentToken back below and run
+// TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped. So no theme may use a bar, and
+// applying this to every standard style means a new theme cannot get a bar back
+// through its style name. A name Glamour does not know falls back to
+// WithStandardStyle, with no override; the tests fail if a theme names one.
 //
 // glamourW is the word-wrap width the renderer will use (rendererOptions passes the
-// same value to both). It is Glamour's own wrap (glamourWrap): the viewport width minus
-// the document margin, so every width quoted below is 2 cells narrower than the
-// viewport it applies to (and 6 narrower than the preview pane, with the pads). Where
-// it cannot hold the quote (glamourW below quoteMinWrap, 10) Glamour 0.8 drops the
-// indent on the quote's first line only, leaving it ragged, so the indent is 0 there:
-// the quote then sits at the document margin, aligned, which only matters in a
-// viewport under 12 cells wide (a pane under 16).
+// same value to both). It is Glamour's own wrap (glamourWrap): the viewport width plus
+// the document margin, so every width quoted below is 2 cells wider than the viewport
+// it applies to (and 2 narrower than the preview pane, with the pads). Where it cannot
+// hold the quote (glamourW below quoteMinWrap, 10) the indent is 0: the quote then
+// sits at the document margin, aligned, which only matters in a viewport under 8
+// cells wide (a pane under 12).
 //
 // Known limit on narrow terminals: the clamp is per document, so a nested quote
-// is not clamped on its own. On Glamour 0.8 a nested quote sits at its parent's
-// column from glamourW 10 to 13 (viewport 12-15, pane 16-19), and its first line
-// alone is at the deeper column (the rest at the parent's) from 14 to 17 (viewport
-// 16-19, pane 20-23). It is aligned and quoteIndent deeper from glamourW 18 up
-// (quoteMinWrap + 2*quoteIndent, measured; viewport 20, pane 24). Raising the clamp
-// to cover that would also flatten top-level quotes at those widths.
+// is not clamped on its own. On Glamour v2.1.0 a nested quote sits at its parent's
+// column from glamourW 10 to 12 (viewport 8-10, pane 12-14), and is aligned and
+// quoteIndent deeper from glamourW 13 up (viewport 11, pane 15; measured). Where the
+// text left beside the indents is narrower than a word, Glamour breaks the word.
+// Raising the clamp to cover that would also flatten top-level quotes at those widths.
 func glamourStyle(th Theme, glamourW int) glamour.TermRendererOption {
 	std, ok := styles.DefaultStyles[th.Glamour]
 	if !ok {
@@ -136,8 +133,18 @@ func glamourStyle(th Theme, glamourW int) glamour.TermRendererOption {
 // rendererOptions are the options buildRenderer passes to glamour.NewTermRenderer
 // for a theme at a Glamour wrap width (glamourW). The style and the word wrap come
 // from one value, so the quote clamp is always decided at the width Glamour wraps at.
+//
+// Images are set to text only on purpose, although it is Glamour v2.1.0's default:
+// any other protocol makes Glamour open the image file a Markdown body names, and
+// the body may come from a repository the user has only cloned. An image renders as
+// its alt text and URL, as it did on Glamour 0.8, and remote images stay off
+// (Glamour fetches them only with WithRemoteImages, which engram never passes).
 func rendererOptions(th Theme, glamourW int) []glamour.TermRendererOption {
-	return []glamour.TermRendererOption{glamourStyle(th, glamourW), glamour.WithWordWrap(glamourW)}
+	return []glamour.TermRendererOption{
+		glamourStyle(th, glamourW),
+		glamour.WithWordWrap(glamourW),
+		glamour.WithImageProtocol(glamouransi.ImageProtocolNone),
+	}
 }
 
 // viewportWidth is the width of the preview viewport for a pane previewW cells wide:
@@ -148,12 +155,12 @@ func viewportWidth(previewW int) int {
 }
 
 // docMargin is the document margin, in cells, of a theme's Glamour style. Glamour puts
-// it on the left of every line and on the right, and 0.8 does not count it in
+// it on the left of every line and reserves it on the right, and v2 counts both inside
 // WithWordWrap. A style Glamour does not know returns 0, with no error: glamourWrap
-// then stops compensating and the last letters of a line are cut again. The tests are
-// the guard (quoteDocMargin and TestPreviewLinesFitViewport fail on a theme whose style
-// is unknown). A known style with no margin also returns 0, and that is correct:
-// there is nothing to compensate for.
+// then stops compensating and every line comes out a margin short of the viewport. The
+// tests are the guard (quoteDocMargin and TestPreviewLinesFitViewport fail on a theme
+// whose style is unknown). A known style with no margin also returns 0, and that is
+// correct: there is nothing to compensate for.
 func docMargin(th Theme) int {
 	std, ok := styles.DefaultStyles[th.Glamour]
 	if !ok || std.Document.Margin == nil {
@@ -163,20 +170,32 @@ func docMargin(th Theme) int {
 }
 
 // glamourWrap is the word-wrap width to give Glamour for a viewport viewportW cells
-// wide (viewportWidth), so its lines fit the viewport and the reading column stays at
-// most maxReadCols wide. Glamour 0.8 wraps the text to the width it is given and then
-// adds the document margin on the left of every line without counting it, so a full
-// line came out up to margin cells wider than the viewport and lost its last letters
-// (ENGR-61). Taking the margin off the viewport counts it. The cap is applied after
-// that: on a viewport of maxReadCols + margin or more Glamour wraps at maxReadCols and
-// its lines are maxReadCols + margin wide, which the viewport holds, so wide terminals
-// look as they did before. Glamour 1.0 counts the margin inside the wrap already (its
-// lines are about 4 columns narrower), so on it this would be wrong twice over:
-// TestPreviewLinesFitViewport fails there until ENGR-43 compensates on purpose.
+// wide (viewportWidth), so its lines fill the viewport and the reading column stays at
+// most maxReadCols wide. Glamour v2 counts the document margin on both sides inside the
+// wrap it is given: a line is the left margin plus at most wrap - 2*margin cells of
+// text, so at most wrap - margin wide, and it pads nothing on the right (measured on
+// v2.1.0, 2026-12-06). So the wrap is the viewport plus one margin: the left margin and
+// the text fill the viewport, and the right margin Glamour reserves falls outside it,
+// where nothing is drawn. The cap keeps the text column at maxReadCols, the left margin
+// plus maxReadCols being what a wide terminal shows, as it did on Glamour 0.8.
+//
+// Glamour 0.8 instead put the left margin outside the wrap and counted no right one,
+// so engram gave it the viewport minus the margin (ENGR-61); keeping that on v2 wraps
+// every line 4 cells short. TestPreviewLinesFitViewport and
+// TestReadingColumnUnchangedOnWidePane pin the result, not the formula.
 func glamourWrap(th Theme, viewportW int) int {
-	return min(max(viewportW-docMargin(th), 1), maxReadCols)
+	margin := docMargin(th)
+	return min(max(viewportW, 1), maxReadCols+margin) + margin
 }
 
+// buildRenderer (re)builds the preview's Glamour renderer for the current theme and
+// width. If Glamour refuses the options (today only a theme whose style name Glamour
+// does not know), the renderer is dropped, not kept: the previous one was built for
+// another width or theme, and keeping it would render the preview in the wrong
+// shape or colours with no sign of why. With no renderer syncPreview shows the
+// sanitized Markdown as plain text, which is visibly unrendered. The tests fail on a
+// theme with an unknown style (TestThemeGlamourStylesAreStandard), so no shipped
+// theme gets here.
 func (m *Model) buildRenderer() {
 	if m.previewW <= 0 {
 		return
@@ -184,9 +203,10 @@ func (m *Model) buildRenderer() {
 	th := m.theme()
 	glamourW := glamourWrap(th, viewportWidth(m.previewW))
 	r, err := glamour.NewTermRenderer(rendererOptions(th, glamourW)...)
-	if err == nil {
-		m.renderer = r
+	if err != nil {
+		r = nil
 	}
+	m.renderer = r
 }
 
 func (m Model) listRows() int { return m.panesH - 1 } // last line is the status

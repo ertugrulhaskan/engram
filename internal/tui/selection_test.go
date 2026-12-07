@@ -4,20 +4,15 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 )
 
 // selBgParams is the truecolor SGR parameter run that sets th's selected-row
-// background — what the highlight assertions grep for. Derived through termenv
-// (the same path lipgloss renders with) rather than recomputed from the hex:
-// termenv truncates the float round-trip (uint8(x/255*255)), so hand-computed
-// integer params can be off by one on some channels.
+// background — what the highlight assertions grep for (see colorParams).
 func selBgParams(th Theme) string {
-	return termenv.TrueColor.Color(th.Sel).Sequence(true)
+	return colorParams(th.Sel, true)
 }
 
 // TestSelectedRowHighlighted guards the list selection styling under the
@@ -26,10 +21,6 @@ func selBgParams(th Theme) string {
 // and it shows the `› ` chevron cue. A second Sel row would read as a ghost
 // selection. The bleed guard is TestClampFrameClosesOpenBackground.
 func TestSelectedRowHighlighted(t *testing.T) {
-	old := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor) // colors must not be stripped, or the check is vacuous
-	defer lipgloss.SetColorProfile(old)         // don't leak the global profile to sibling tests
-
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	base := New(sampleMemories(), samplePlans(), sampleDocs(), config.Config{})
 
@@ -40,9 +31,9 @@ func TestSelectedRowHighlighted(t *testing.T) {
 		for _, group := range []bool{false, true} {
 			var cur tea.Model = base
 			cur, _ = cur.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-			cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{rune(themeKey)}})
+			cur, _ = cur.Update(textKey(string(rune(themeKey))))
 			if group {
-				cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+				cur, _ = cur.Update(textKey("g"))
 			}
 			m := cur.(Model)
 

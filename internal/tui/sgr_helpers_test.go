@@ -4,8 +4,22 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
+
+// colorParams is the SGR parameter run (no ESC [ or m) that sets hex as the
+// foreground, or the background when bg is true, the way Lip Gloss v2 and Glamour
+// v2 write it: through x/ansi, at full fidelity, whatever the terminal is. Bubble
+// Tea downsamples later, at output. Lip Gloss v1 went through termenv, whose float
+// round trip could be one off on a channel; v2 writes the hex's own bytes.
+func colorParams(hex string, bg bool) string {
+	st := ansi.Style{}.ForegroundColor(lipgloss.Color(hex))
+	if bg {
+		st = ansi.Style{}.BackgroundColor(lipgloss.Color(hex))
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(st.String(), "\x1b["), "m")
+}
 
 // eachSGRParam calls fn, in order, for every SGR parameter that is a whole
 // parameter of its own: a colour's components (38;2;r;g;b, 38;5;n, and the 38/48/58

@@ -1,7 +1,7 @@
 package tui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
@@ -30,7 +30,7 @@ func (m Model) promoteCmd(path, placement string, override bool) tea.Cmd {
 // updatePromoteScope drives the scope picker: ↑/↓ (or j/k/tab) toggles between
 // "this project" and "global" — only when a project key exists — enter promotes,
 // esc cancels.
-func (m Model) updatePromoteScope(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updatePromoteScope(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		// Disarm the batch. A cancelled batch left in the model would be picked up

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
@@ -32,7 +32,7 @@ func TestPaletteHintNeverTruncatesPlaceholder(t *testing.T) {
 	for w := 20; w <= 140; w++ {
 		var tm tea.Model = New(sampleMemories(), samplePlans(), sampleDocs(), config.Config{})
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: 30})
-		tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+		tm, _ = tm.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 		m := tm.(Model)
 		cw := m.boxWidth()
 		lines := strings.Split(m.paletteBox(), "\n")

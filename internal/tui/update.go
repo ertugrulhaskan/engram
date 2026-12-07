@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -25,6 +25,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setResolveDiff()
 		}
 		return withStoreTimeFetch(m, nil)
+
+	case tea.ColorProfileMsg:
+		m.colorProfile = msg.Profile
+		return m, nil
 
 	case storeTimeMsg:
 		// The store's last-change time for one behind memory came back. On
@@ -310,14 +314,35 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, pollCmd(m.settingsGen)
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return withStoreTimeFetch(m.dispatchKey(msg))
+
+	case tea.PasteMsg:
+		return withStoreTimeFetch(m.dispatchPaste(msg))
+	}
+	return m, nil
+}
+
+// dispatchPaste hands a bracketed paste to the text input that has focus. Bubble
+// Tea v2 delivers a paste as its own message, not as a key press (v1 sent a key
+// message with a Paste flag, which reached the inputs through dispatchKey), so
+// without this a paste into the filter, the palette or the new-memory title was
+// dropped. Anywhere else a paste does nothing, as before: no key binding matched
+// a v1 paste either.
+func (m Model) dispatchPaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	switch m.mode {
+	case modeFilter:
+		return m.editFilter(msg)
+	case modeNew:
+		return m.editNew(msg)
+	case modePalette:
+		return m.editPalette(msg)
 	}
 	return m, nil
 }
 
 // dispatchKey routes a keypress to the active mode's handler.
-func (m Model) dispatchKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) dispatchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch m.mode {
 	case modeFilter:
 		return m.updateFilter(msg)
@@ -350,7 +375,7 @@ func (m Model) dispatchKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // --- normal-mode keys ---
 
-func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// Any normal-mode key clears a lingering status (e.g. "deleted"), so the
 	// footer reverts to the key hints — the status line is a transient toast.
 	m.status = ""
@@ -422,7 +447,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeFilter
 		m.focus = focusList
 		return m, m.search.Focus()
-	case " ":
+	case "space":
 		// Space marks the row for a batch promote — a sharing affordance, so it
 		// follows the Share capability (memories only today: plans and the
 		// read-only files source have nothing to promote).
@@ -507,7 +532,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// boxWidth minus: 2 indent + 2 prompt ("› ") + 1 cursor cell, so the input
 		// line fills the dialog without overflowing the border.
 		if w := m.boxWidth() - 5; w > 8 {
-			m.input.Width = w
+			m.input.SetWidth(w)
 		}
 		return m, m.input.Focus()
 	case "d":
@@ -564,7 +589,7 @@ func (m Model) updateNormal(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateFilter(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.mode = modeNormal
@@ -577,13 +602,18 @@ func (m Model) updateFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.search.Blur()
 		return m, nil
 	}
+	return m.editFilter(msg)
+}
+
+// editFilter passes a key press or a paste to the filter input and re-filters.
+func (m Model) editFilter(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.search, cmd = m.search.Update(msg)
 	m.rebuildRows()
 	return m, cmd
 }
 
-func (m Model) updateNew(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateNew(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		m.mode = modeNormal
@@ -614,6 +644,11 @@ func (m Model) updateNew(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.editCmd(path)
 	}
+	return m.editNew(msg)
+}
+
+// editNew passes a key press or a paste to the new-memory title input.
+func (m Model) editNew(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	return m, cmd
@@ -621,7 +656,7 @@ func (m Model) updateNew(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // updateHelp dismisses the help overlay on any key (it's a transient cheat-sheet),
 // except ctrl+c which still quits the app.
-func (m Model) updateHelp(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateHelp(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
 	}
@@ -629,7 +664,7 @@ func (m Model) updateHelp(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y":
 		m.mode = modeNormal

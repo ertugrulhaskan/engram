@@ -1,7 +1,7 @@
 package tui
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
@@ -21,7 +21,7 @@ func (m Model) withdrawCmd(path string) tea.Cmd {
 }
 
 // updateWithdrawConfirm drives the confirm: y withdraws, anything else cancels.
-func (m Model) updateWithdrawConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateWithdrawConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "y", "Y":
 		m.mode = modeNormal

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
@@ -80,7 +80,7 @@ func TestDisconnectFromThePalette(t *testing.T) {
 		}
 	}
 
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	tm, _ = tm.Update(textKey("n"))
 	if got := tm.(Model); got.mode != modeNormal || !team.IsInitialized() {
 		t.Error("n must cancel and leave the store connected")
 	}
@@ -88,7 +88,7 @@ func TestDisconnectFromThePalette(t *testing.T) {
 	// y starts the disconnect; a second >disconnect before it reports back is
 	// turned away rather than racing it.
 	tm = switchVia(tm, ">disconnect")
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	tm, _ = tm.Update(textKey("y"))
 	if !tm.(Model).disconnecting {
 		t.Fatal("y did not mark a disconnect in flight")
 	}

@@ -4,11 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 )
@@ -26,22 +25,21 @@ func quoteDocMargin(t *testing.T, th Theme) int {
 }
 
 // A wrapped blockquote must keep every line at the same indent, with no │ bar.
-// Glamour 1.0 wraps quote text without counting the bar's own cells and then
-// wraps again, so one word falls onto a bar-less line at about a third of all
-// widths (29 such lines across wraps 30-88 for the first quote below; 0 on
-// Glamour 0.8). v0.6.0 shipped that; v0.6.1 went back to 0.8. engram now draws
-// quotes with no bar in every theme (a quoteIndent indent, italic), which Glamour
-// 1.0 and later wrap correctly, so this test guards two things: no theme grows
-// a bar back, and the indent stays equal on every line, which is what a
-// spilled word would break. The rest of the suite passes on 1.0, so this test
-// is what makes a bad bump fail CI.
+// Glamour 1.0 and v2 wrap quote text without counting the bar's own cells and
+// then wrap again, so one word falls onto a bar-less line at about a third of all
+// widths (29 such lines across wraps 30-88 for the first quote below on 1.0; 0 on
+// Glamour 0.8). v0.6.0 shipped that; v0.6.1 went back to 0.8. engram draws quotes
+// with no bar in every theme (a quoteIndent indent, italic), which Glamour v2 wraps
+// correctly, so this test guards two things: no theme grows a bar back, and the
+// indent stays equal on every line, which is what a spilled word would break. The
+// rest of the suite passes with a bar, so this test is what fails on one.
 //
 // It drives the real buildRenderer in every theme, at every viewport width from the
-// narrowest whose Glamour wrap (glamourW, the viewport minus the document margin) can
-// hold the quote's longest word beside the indent, up to past where the reading column
-// is capped (maxReadCols + margin), so Glamour wraps 87 and 88 are swept too. The quotes
-// are plain prose on purpose: Glamour 0.8 itself mishandles links in a wrapped quote,
-// so a link sample would fail on the version engram ships.
+// narrowest whose Glamour wrap (glamourW, the viewport plus the document margin) can
+// hold the quote's longest word beside the indent and both margins, up to past where
+// the reading column is capped (maxReadCols + margin). The quotes are plain prose on
+// purpose: Glamour 0.8 mishandled links in a wrapped quote, and this test is about
+// the indent, not link wrapping.
 func TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	quotes := map[string]string{
@@ -64,8 +62,8 @@ func TestBlockquoteHasNoBarAndKeepsIndentWhenWrapped(t *testing.T) {
 		for ti, th := range themes {
 			margin := quoteDocMargin(t, th)
 			// Glamour's wrap must hold word + quote indent + both document margins, and
-			// the viewport is the margin wider than Glamour's wrap (ENGR-61).
-			minVW := longest + quoteIndent + 2*margin + margin
+			// it is the margin wider than the viewport (glamourWrap).
+			minVW := longest + quoteIndent + 2*margin - margin
 			for vw := minVW; vw <= maxReadCols+margin+4; vw++ {
 				m := base
 				m.themeIdx = ti
@@ -122,11 +120,11 @@ func TestGlamourStyleChangesOnlyBlockquote(t *testing.T) {
 		"> A short quote.\n\nAfter the quote.\n\n### End\n\nLast paragraph.\n"
 	for _, th := range themes {
 		name := th.Glamour
-		old, err := glamour.NewTermRenderer(glamour.WithStandardStyle(name), glamour.WithWordWrap(60), quoteTrueColor)
+		old, err := glamour.NewTermRenderer(glamour.WithStandardStyle(name), glamour.WithWordWrap(60))
 		if err != nil {
 			t.Fatal(err)
 		}
-		cur, err := glamour.NewTermRenderer(append(rendererOptions(th, 60), quoteTrueColor)...)
+		cur, err := glamour.NewTermRenderer(rendererOptions(th, 60)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +154,7 @@ func TestGlamourStyleChangesOnlyBlockquote(t *testing.T) {
 			}
 			quoteSeen = true
 			// The renderer styles word by word, so the checks read the whole line.
-			if !strings.Contains(bl[i], termenv.TrueColor.Color(th.Dim).Sequence(false)) {
+			if !strings.Contains(bl[i], colorParams(th.Dim, false)) {
 				t.Errorf("%s: quote line lacks the theme Dim colour %s: %q", name, th.Dim, bl[i])
 			}
 			if !hasSGRParam(bl[i], 3) {
@@ -188,7 +186,7 @@ func TestGlamourStyleChangesOnlyBlockquote(t *testing.T) {
 // A quote that holds emphasis, bold, code, a link, a list and a nested quote
 // keeps its shape in every theme: no bar on any line, the same indent on every
 // outer-quote line, the nested quote one quoteIndent deeper, and the theme's Dim
-// colour on the quote text. The link is short on purpose: Glamour 0.8 mishandles
+// colour on the quote text. The link is short on purpose: Glamour 0.8 mishandled
 // a link in a wrapped quote (see the wrap test above), and emphasis, code and
 // link keep their own colours, and list text the style's list colour, so only the
 // paragraph and nested quote are checked for Dim.
@@ -196,7 +194,7 @@ func TestRichBlockquoteShape(t *testing.T) {
 	const md = "> Mix *em*, **bold**, `code` and a [link](https://a.io).\n>\n" +
 		"> - item one\n> - item two\n>\n> > inner quote text\n"
 	for _, th := range themes {
-		r, err := glamour.NewTermRenderer(append(rendererOptions(th, 60), quoteTrueColor)...)
+		r, err := glamour.NewTermRenderer(rendererOptions(th, 60)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +202,7 @@ func TestRichBlockquoteShape(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dim := termenv.TrueColor.Color(th.Dim).Sequence(false)
+		dim := colorParams(th.Dim, false)
 		outer, inner := -1, -1
 		seen := map[string]bool{}
 		for _, raw := range strings.Split(out, "\n") {
@@ -249,10 +247,6 @@ func TestRichBlockquoteShape(t *testing.T) {
 		}
 	}
 }
-
-// quoteTrueColor makes a test renderer emit truecolor escapes, so the colour checks
-// can see them. Glamour reads this option, not lipgloss's global profile.
-var quoteTrueColor = glamour.WithColorProfile(termenv.TrueColor)
 
 // quoteLineHasNoBar reports whether a quote line starts with no bar: after its
 // leading spaces the first rune is not │ or ┃. A continuation line starting with a
@@ -300,11 +294,11 @@ func TestQuoteInAndAfterList(t *testing.T) {
 	labels := []string{"Body text.", "list item text", "second item", "After text."}
 	for _, th := range themes {
 		margin := quoteDocMargin(t, th)
-		old, err := glamour.NewTermRenderer(glamour.WithStandardStyle(th.Glamour), glamour.WithWordWrap(40), quoteTrueColor)
+		old, err := glamour.NewTermRenderer(glamour.WithStandardStyle(th.Glamour), glamour.WithWordWrap(40))
 		if err != nil {
 			t.Fatal(err)
 		}
-		cur, err := glamour.NewTermRenderer(append(rendererOptions(th, 40), quoteTrueColor)...)
+		cur, err := glamour.NewTermRenderer(rendererOptions(th, 40)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +394,7 @@ func quoteLineWith(out, want string) string {
 
 // A fenced code block and a heading inside a quote, in every theme.
 //
-// Code: the quote's italic must not reach the code text. On Glamour 0.8 the code
+// Code: the quote's italic must not reach the code text. On Glamour v2 the code
 // tokens carry their own Chroma colours and no italic (the quote only pads the
 // line with italic spaces, which are invisible), so the test asserts that no
 // visible code text is italic and that the code's styled run is exactly what the
@@ -415,7 +409,7 @@ func TestQuoteHoldsCodeAndHeading(t *testing.T) {
 	const plain = "# Heading in quote\n"
 	for _, th := range themes {
 		render := func(opts []glamour.TermRendererOption, md string) string {
-			r, err := glamour.NewTermRenderer(append(opts, quoteTrueColor)...)
+			r, err := glamour.NewTermRenderer(opts...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -487,8 +481,9 @@ func TestQuoteLineHasNoBar(t *testing.T) {
 	}
 }
 
-// Below quoteMinWrap Glamour 0.8 drops a quote's indent on its first line only,
-// leaving the quote ragged, so glamourStyle clamps the indent to 0 there. Drive
+// Below quoteMinWrap Glamour can leave a quote ragged (v2.1.0 indents only the
+// first line at glamourW 5; 0.8 did so below 10), so glamourStyle clamps the
+// indent to 0 there. Drive
 // the real buildRenderer over every preview width from the narrowest it can get
 // (previewW 1) to well above the clamp, in every theme: every line of a quote
 // must share one indent, with no bar, and from the clamp upward the indent must
@@ -504,9 +499,11 @@ func TestQuoteIndentClampedWhenNarrow(t *testing.T) {
 	base := New(sampleMemories(), nil, nil, config.Config{})
 	for ti, th := range themes {
 		margin := quoteDocMargin(t, th)
-		// Measured on Glamour 0.8: a nested quote is aligned and quoteIndent deeper
-		// than its parent from this glamourW up (see glamourStyle's known limit).
-		nestedMin := quoteMinWrap(margin) + 2*quoteIndent
+		// Measured on Glamour v2.1.0: a nested quote is aligned and quoteIndent
+		// deeper than its parent from this glamourW up, where one cell of its text
+		// is left beside both indents (13, viewport 11; see glamourStyle's known
+		// limit). Glamour 0.8 needed 18.
+		nestedMin := 2*margin + 2*quoteIndent + 1
 		for pw := 1; pw <= nestedMin+margin+2*previewPad+6; pw++ {
 			m := base
 			m.themeIdx = ti
@@ -602,7 +599,7 @@ func TestQuoteIndentClampedWhenNarrow(t *testing.T) {
 func TestEmphasisInQuoteTradeOff(t *testing.T) {
 	const md = "> use *this* word\n"
 	for _, th := range themes {
-		r, err := glamour.NewTermRenderer(append(rendererOptions(th, 60), quoteTrueColor)...)
+		r, err := glamour.NewTermRenderer(rendererOptions(th, 60)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -627,13 +624,13 @@ func TestEmphasisInQuoteTradeOff(t *testing.T) {
 		if !hasSGRParam(seq, 3) || !strings.Contains(italicText(line), "this") {
 			t.Errorf("%s: emphasised word is not italic: %q", th.Name, seq)
 		}
-		dim := termenv.TrueColor.Color(th.Dim).Sequence(false)
+		dim := colorParams(th.Dim, false)
 		if th.Glamour == "dracula" {
 			emph := styles.DraculaStyleConfig.Emph.Color
 			if emph == nil {
 				t.Fatal("Glamour's dracula style has no emphasis colour")
 			}
-			if want := termenv.TrueColor.Color(*emph).Sequence(false); !strings.Contains(seq, want) {
+			if want := colorParams(*emph, false); !strings.Contains(seq, want) {
 				t.Errorf("%s: emphasis should keep dracula's colour %s: %q", th.Name, *emph, seq)
 			}
 			if strings.Contains(seq, dim) {
@@ -645,13 +642,13 @@ func TestEmphasisInQuoteTradeOff(t *testing.T) {
 	}
 }
 
-// Inline code and a link inside a quote: on Glamour 0.8 the quote's italic cascades
+// Inline code and a link inside a quote: on Glamour v2 the quote's italic cascades
 // into the plain words and the link (text and URL), but glamourStyle resets it for an
 // inline code span, so the code stays upright. Pinned as it is today, in every theme.
 func TestInlineCodeAndLinkInQuote(t *testing.T) {
 	const md = "> run `go test ./...` first, see [docs](https://example.com/d)\n"
 	for _, th := range themes {
-		r, err := glamour.NewTermRenderer(append(rendererOptions(th, 80), quoteTrueColor)...)
+		r, err := glamour.NewTermRenderer(rendererOptions(th, 80)...)
 		if err != nil {
 			t.Fatal(err)
 		}

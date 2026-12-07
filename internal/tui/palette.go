@@ -4,8 +4,8 @@ import (
 	"sort"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/ertugrulhaskan/engram/internal/team"
@@ -56,7 +56,7 @@ type palItem struct {
 
 // --- command palette ---
 
-func (m Model) updatePalette(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updatePalette(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "ctrl+p":
 		m.mode = modeNormal
@@ -135,6 +135,12 @@ func (m Model) updatePalette(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	return m.editPalette(msg)
+}
+
+// editPalette passes a key press or a paste to the palette input, then rebuilds
+// the candidates from the top.
+func (m Model) editPalette(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.palette, cmd = m.palette.Update(msg)
 	m.palCursor, m.palTop = 0, 0
@@ -509,9 +515,9 @@ func palHintedWidth(cw int) int {
 }
 
 // palShowsHint reports whether a palette box cw cells wide shows palHint: only
-// when the input keeps room for the whole placeholder. Bubbles 1.0's textinput
-// truncates a wider placeholder with "…", so the old fixed cutoff left 76- and
-// 77-column terminals reading "type to jump or r…".
+// when the input keeps room for the whole placeholder. textinput cuts a wider
+// placeholder (Bubbles 1.0 with "…", v2 mid-word with no mark), so the old fixed
+// cutoff left 76- and 77-column terminals reading "type to jump or r…".
 func palShowsHint(cw int) bool {
 	return palHintedWidth(cw) >= lipgloss.Width(palPlaceholder)
 }
@@ -526,9 +532,11 @@ func palInputWidth(cw int) int {
 }
 
 // palPlaceholderFor is the placeholder for a palette input w cells wide: the
-// longest that textinput shows whole. Its placeholderView keeps the first
-// grapheme in the cursor cell and cuts the rest to w-1 cells with "…", so a
-// placeholder is whole exactly when it is at most w cells wide. Below the short
+// longest that textinput shows whole. In Bubbles v2 its placeholderView draws the
+// first rune in the cursor cell and at most w more after it, cut by rune count
+// with no "…", so a placeholder at most w cells wide is always whole (w+1 would
+// fit too; the header budget counts w). Cutting by rune would mis-measure a wide
+// rune, which neither placeholder has. Below the short
 // one it returns "": a deliberate trade of a cut placeholder for none, and
 // textinput.View draws a plain empty input with its cursor when Placeholder is
 // "". boxWidth's floor keeps the input at 19 cells today, so that case is a

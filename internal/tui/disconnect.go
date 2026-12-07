@@ -3,8 +3,8 @@ package tui
 import (
 	"fmt"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/team"
@@ -63,7 +63,7 @@ func (m Model) disconnectCmd(paths []string) tea.Cmd {
 }
 
 // updateDisconnectConfirm drives the confirm: y disconnects, anything else cancels.
-func (m Model) updateDisconnectConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateDisconnectConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.mode = modeNormal
 	switch msg.String() {
 	case "y", "Y":

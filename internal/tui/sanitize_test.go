@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -114,7 +115,7 @@ func TestPreviewDefangsTerminalEscapes(t *testing.T) {
 
 	// Deliberately not ansi.Strip: that would remove the very sequence under
 	// test and turn this into a test that can never fail.
-	frame := tm.(Model).View()
+	frame := tm.(Model).View().Content
 	if strings.Contains(frame, "\x1b]") {
 		t.Error("an OSC escape from the rule file reached the rendered frame")
 	}
@@ -140,14 +141,14 @@ func TestDeleteConfirmDefangsTerminalEscapes(t *testing.T) {
 	mems[0].Title = "notes" + osc
 	var tm tea.Model = New(mems, samplePlans(), nil, config.Config{})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	tm, _ = tm.Update(textKey("d"))
 	if got := tm.(Model).mode; got != modeConfirm {
 		t.Fatalf("mode = %v, want modeConfirm — the fixture never reached the dialog body", got)
 	}
 
 	// Deliberately not ansi.Strip: that would remove the very sequence under
 	// test and turn this into a test that can never fail.
-	frame := tm.(Model).View()
+	frame := tm.(Model).View().Content
 	if strings.Contains(frame, "\x1b]") {
 		t.Error("an OSC escape from a memory title reached the delete confirm")
 	}
@@ -170,7 +171,7 @@ func TestStatusBarDefangsTerminalEscapes(t *testing.T) {
 	if strings.ContainsAny(got.status, "\x1b\x07") {
 		t.Errorf("status kept a control character: %q", got.status)
 	}
-	frame := got.View()
+	frame := got.View().Content
 	if strings.Contains(frame, "\x1b]") || strings.Contains(frame, "\x07") {
 		t.Error("an escape from an error message reached the rendered frame")
 	}
@@ -202,7 +203,7 @@ func TestPaletteSubIsSanitizedEvenWhenItFits(t *testing.T) {
 	m.mode = modePalette
 	m.palRows = []palItem{{glyph: "·", label: "a memory", sub: "proj" + osc}}
 	m.palCursor = 0
-	out := m.View()
+	out := m.View().Content
 	if strings.Contains(out, "\x1b]0;") {
 		t.Error("a short palette sub reached the renderer with its escape sequence intact")
 	}
@@ -212,7 +213,72 @@ func TestPaletteSubIsSanitizedEvenWhenItFits(t *testing.T) {
 	}
 	// And the long form, which clip already covered, still does.
 	m.palRows = []palItem{{glyph: "·", label: "a memory", sub: strings.Repeat("x", 200) + osc}}
-	if strings.Contains(m.View(), "\x1b]0;") {
+	if strings.Contains(m.View().Content, "\x1b]0;") {
 		t.Error("a clipped palette sub leaked its escape sequence")
+	}
+}
+
+// Glamour v2 wraps every Markdown link in an OSC 8 hyperlink whose target is the
+// link's URL, whatever its scheme, so text from a cloned repository could read as
+// one URL and open another. The preview keeps the link text and URL as plain text
+// and drops the hyperlink (stripHyperlinks). The renderer is checked to emit one
+// first, so this test cannot pass just because Glamour stopped making them.
+func TestPreviewDropsMarkdownHyperlinks(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const body = "See [https://example.com/docs](file:///etc/hosts) and [the guide](https://example.com/guide).\n"
+	projDir := "/Users/me/code/cloned"
+	docs := []memory.DocFile{{
+		Path:        projDir + "/.cursor/rules/links.mdc",
+		Title:       "links.mdc",
+		Body:        body,
+		Kind:        memory.DocRules,
+		Provider:    memory.ProviderCursor,
+		Scope:       "cloned",
+		ProjectName: "cloned",
+		ProjectDir:  projDir,
+	}}
+	var tm tea.Model = New(nil, nil, docs, config.Config{})
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	tm = switchVia(tm, "/files")
+	m := tm.(Model)
+	if m.renderer == nil {
+		t.Fatal("precondition: no renderer")
+	}
+	raw, err := m.renderer.Render(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, "\x1b]8;") {
+		t.Fatal("precondition: Glamour no longer emits OSC 8 hyperlinks, so this test checks nothing")
+	}
+
+	// Deliberately not ansi.Strip on the frame: that would remove the sequence under test.
+	frame := m.View().Content
+	if strings.Contains(frame, "\x1b]") {
+		t.Error("a hyperlink from the previewed file reached the rendered frame")
+	}
+	visible := ansi.Strip(frame)
+	for _, want := range []string{"https://example.com/docs", "file:///etc/hosts", "the guide", "https://example.com/guide"} {
+		if !strings.Contains(visible, want) {
+			t.Errorf("the preview lost %q along with the hyperlink:\n%s", want, visible)
+		}
+	}
+}
+
+func TestStripHyperlinks(t *testing.T) {
+	const sgr = "\x1b[38;5;30;4m"
+	cases := []struct{ name, in, want string }{
+		{"no OSC", sgr + "plain\x1b[0m", sgr + "plain\x1b[0m"},
+		{"BEL-ended link", "\x1b]8;id=1;file:///x\x07" + sgr + "text\x1b[0m\x1b]8;;\x07 tail", sgr + "text\x1b[0m tail"},
+		{"ST-ended link", "a\x1b]8;;https://e.io\x1b\\b\x1b]8;;\x1b\\c", "abc"},
+		{"lone ESC kept", "a\x1bb", "a\x1bb"},
+		{"trailing ESC kept", "a\x1b", "a\x1b"},
+		{"unterminated runs to the end", "a\x1b]8;;https://e.io", "a"},
+		{"wide runes untouched", "\x1b]8;;u\x07日本\x1b]8;;\x07", "日本"},
+	}
+	for _, c := range cases {
+		if got := stripHyperlinks(c.in); got != c.want {
+			t.Errorf("%s: stripHyperlinks(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
 	}
 }

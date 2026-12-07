@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
@@ -31,7 +31,7 @@ func actionModel(state team.SyncState, project string) Model {
 // bottomLine returns the rendered status bar with styling stripped. The footer
 // is a 3-row block (padding, bar, padding), so the bar is the second-to-last line.
 func bottomLine(m Model) string {
-	lines := strings.Split(m.View(), "\n")
+	lines := strings.Split(m.View().Content, "\n")
 	return ansi.Strip(lines[len(lines)-2])
 }
 
@@ -88,7 +88,7 @@ func TestGroupToggleHintNamesTarget(t *testing.T) {
 		t.Errorf("grouped by project, bar %q should offer %q", bar, "group by type")
 	}
 	var cur tea.Model = m
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	cur, _ = cur.Update(textKey("g"))
 	if bar := bottomLine(cur.(Model)); !strings.Contains(bar, "group by project") {
 		t.Errorf("grouped by type, bar %q should offer %q", bar, "group by project")
 	}
@@ -99,15 +99,15 @@ func TestGroupToggleHintNamesTarget(t *testing.T) {
 func TestCtrlKPaletteAlias(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var cur tea.Model = actionModel(team.StateNone, "")
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	if got := cur.(Model).mode; got != modePalette {
 		t.Fatalf("ctrl+k mode = %v, want modePalette", got)
 	}
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyDown})
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if got := cur.(Model).palCursor; got != 1 {
 		t.Fatalf("palette down: cursor = %d, want 1", got)
 	}
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
+	cur, _ = cur.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	m := cur.(Model)
 	if m.mode != modePalette || m.palCursor != 0 {
 		t.Errorf("ctrl+k inside palette: mode=%v cursor=%d, want palette/0 (move up)", m.mode, m.palCursor)
@@ -125,7 +125,7 @@ func TestAtKeyOpensAssistantPalette(t *testing.T) {
 	defer func() { lookPath = orig }()
 
 	var cur tea.Model = actionModel(team.StateNone, "")
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("@")})
+	cur, _ = cur.Update(textKey("@"))
 	got := cur.(Model)
 
 	if got.mode != modePalette {
@@ -147,7 +147,7 @@ func TestAtKeyOpensAssistantPalette(t *testing.T) {
 	}
 
 	// Typing narrows rather than relaunching: "@cl" keeps only claude.
-	cur, _ = cur.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("cl")})
+	cur, _ = cur.Update(textKey("cl"))
 	if rows := cur.(Model).palRows; len(rows) != 1 || rows[0].provider != "claude" {
 		t.Errorf("@cl rows = %+v, want one claude row", rows)
 	}
@@ -166,21 +166,21 @@ func TestPaletteOpenersResetCursor(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		key  tea.KeyMsg
+		key  tea.KeyPressMsg
 	}{
-		{"ctrl+p", tea.KeyMsg{Type: tea.KeyCtrlP}},
-		{"@", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("@")}},
+		{"ctrl+p", tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl}},
+		{"@", textKey("@")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var m tea.Model = ready(t)
-			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+			m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 			for i := 0; i < 3; i++ {
-				m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+				m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 			}
 			if m.(Model).palCursor == 0 {
 				t.Fatal("setup failed: ↓ did not move the palette cursor")
 			}
-			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+			m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 
 			m, _ = m.Update(tc.key)
 			got := m.(Model)

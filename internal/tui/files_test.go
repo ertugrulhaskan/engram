@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
@@ -51,7 +51,7 @@ func TestFilesReadOnly(t *testing.T) {
 		m := toSource(t, "/files")
 		var cmd tea.Cmd
 		var tm tea.Model = m
-		tm, cmd = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		tm, cmd = tm.Update(textKey(key))
 		got := tm.(Model)
 		if got.mode != modeNormal {
 			t.Errorf("key %q changed mode to %v in files source (should stay normal/read-only)", key, got.mode)
@@ -155,10 +155,10 @@ func TestFilesPreviewShowsRuleScope(t *testing.T) {
 	}
 	var tm tea.Model = New(nil, nil, docs, config.Config{})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	tm = typeRunes(tm, "/files")
-	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	frame := ansi.Strip(tm.(Model).View())
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	frame := ansi.Strip(tm.(Model).View().Content)
 	if !strings.Contains(frame, "applies to src/**/*.ts") {
 		t.Errorf("preview does not show the rule's scoping note:\n%s", frame)
 	}
