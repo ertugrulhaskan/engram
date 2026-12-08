@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stage a fictional demo home for the README screenshot.
-# Every name here is invented (an imaginary AI product called "nimbus").
+# Every name here is invented (an imaginary agent platform: runner, console, docs search).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -34,115 +34,107 @@ cat > "$CLAUDEHOME/CLAUDE.md" <<'EOF'
 - Never paste real user data into a prompt, an eval, or a test.
 EOF
 
-# --- nimbus-api ------------------------------------------------------------
-M="$(make_project nimbus-api)"
+# --- agent-core ------------------------------------------------------------
+M="$(make_project agent-core)"
 
-cat > "$SRC/nimbus-api/CLAUDE.md" <<'EOF'
-# nimbus-api
+cat > "$SRC/agent-core/CLAUDE.md" <<'EOF'
+# agent-core
 
-The Go service behind nimbus: routing, retrieval, and the model calls.
+The agent runner: the loop, its tools, subagents and hooks.
 
-- Prompts live in `prompts/`, versioned in git. Never inline one.
-- Every model call goes through `internal/llm` so spend is tracked.
-- `make eval` must be green before a prompt change is pushed.
+- Every tool an agent can call is listed in `tools/registry.ts`.
+- Hooks live in `.claude/hooks/` and are tested like code.
+- `pnpm test` must be green before a hook or prompt changes.
 EOF
 
-cat > "$M/model-routing.md" <<'EOF'
+cat > "$M/hooks-block-main-push.md" <<'EOF'
 ---
-name: model-routing
-description: Haiku classifies the request, Sonnet writes the answer
+name: hooks-block-main-push
+description: A hook refuses pushes to main; the remote has the real lock
 metadata:
   type: project
 ---
 
-# Haiku triages, Sonnet answers
+# Hooks block pushes to main
 
-Every request hits Haiku first with the intent prompt. Only a
-`needs_answer` intent goes on to Sonnet with retrieved context.
+A `PreToolUse` hook reads each Bash command before it runs
+and refuses a `git push` to `main`. Work goes on a branch.
 
-- Halves cost at the same p50 latency
-- The routing prompt lives in `prompts/route.md`
-- On a classifier timeout (>800ms) we skip to Sonnet
+- The hook is `.claude/hooks/guard-push.sh`, tested in CI
+- It reads command text: it stops mistakes, not intent
+- Branch protection on the remote is the real lock
 EOF
 
-cat > "$M/rag-pipeline-defaults.md" <<'EOF'
+cat > "$M/subagents-read-only.md" <<'EOF'
 ---
-name: rag-pipeline-defaults
-description: The chunking and retrieval settings that beat the baseline
+name: subagents-read-only
+description: Review and research subagents get read-only tools
 metadata:
   type: project
 ---
 
-# RAG pipeline defaults
+# Subagents get read-only tools
 
-Retrieval was flat until the chunking was fixed.
+Research and review subagents get Read, Grep and Glob only.
+Only the main agent can edit files or run commands.
 
-## What works
-
-- **Chunking:** 512 tokens, 64-token overlap
-- **Retrieval:** top-8 by cosine, reranked to top-3
-- **Context budget:** 2k tokens of retrieved text
-
-## Why
-
-Smaller chunks kept splitting tables mid-row.
-
-Reranking moved accuracy (+11 pts), not a bigger `top_k`.
-
-Related: [[model-routing]], which reads these chunks.
+- A reviewer that can't edit can't "fix" what it should report
+- Tool lists live in each agent's frontmatter, never in code
 EOF
 
-cat > "$M/redact-prompts.md" <<'EOF'
+cat > "$M/ask-before-outward.md" <<'EOF'
 ---
-name: redact-prompts
-description: Strip PII before a prompt leaves the process
+name: ask-before-outward
+description: Pause and ask before anything that leaves the machine
 metadata:
   type: feedback
 ---
 
-# Never log raw prompts
+# Ask before any outward action
 
-**Why:** prompts carry emails and account numbers, so one leaked
-breadcrumb is a compliance incident.
+**Why:** a pushed tag, a sent email or a posted comment can't
+be taken back, and an agent can misread a ticket.
 
-**How to apply:** send every outbound string through `redact()` in
-`internal/privacy`, error reporters included.
+**How to apply:** pause and ask before anything that leaves
+the machine: pushes, PR comments, emails, deploys.
 EOF
 
 cat > "$M/MEMORY.md" <<'EOF'
-# nimbus-api — project memory
+# agent-core — project memory
 
-- [Haiku triages, Sonnet answers](model-routing.md) — half the cost, same latency
-- [RAG pipeline defaults](rag-pipeline-defaults.md) — the settings that beat the baseline
-- [Never log raw prompts](redact-prompts.md) — PII stays in-process
+- [Hooks block pushes to main](hooks-block-main-push.md) — a hook, plus branch protection
+- [Subagents get read-only tools](subagents-read-only.md) — reviewers report, never fix
+- [Ask before any outward action](ask-before-outward.md) — nothing leaves unasked
 EOF
 
-# --- nimbus-chat -----------------------------------------------------------
-M="$(make_project nimbus-chat)"
+# --- console-ui ------------------------------------------------------------
+M="$(make_project console-ui)"
 
-cat > "$SRC/nimbus-chat/CLAUDE.md" <<'EOF'
-# nimbus-chat
+cat > "$SRC/console-ui/CLAUDE.md" <<'EOF'
+# console-ui
 
-The web client: composer, streaming transcript, and history.
+The web console: runs, agent steps and approvals in one view.
 
+- Nuxt 4 with Nuxt UI. No second component kit.
 - pnpm workspaces, `strict: true`, no `any` escapes.
-- The transcript renders tokens as they stream. Don't buffer it.
 - Run `pnpm test` before every push.
 EOF
 
-cat > "$M/sse-streaming.md" <<'EOF'
+cat > "$M/nuxt-ui-only.md" <<'EOF'
 ---
-name: sse-streaming
-description: Tokens stream over SSE; websockets were dropped on purpose
+name: nuxt-ui-only
+description: One component kit and one theme; a second kit was dropped
 metadata:
   type: project
 ---
 
-# Stream tokens over SSE
+# Nuxt 4 + Nuxt UI, no extra kit
 
-The composer reads tokens from a plain `EventSource`. We tried
-websockets first and dropped them: SSE reconnects for free and the
-server stays stateless.
+The console is Nuxt 4 with Nuxt UI and its theme. A second
+kit was tried for data tables and dropped: the two themes
+drifted apart within a week.
+
+- Tables use `UTable`; a chart library is the one extra
 EOF
 
 cat > "$M/user-prefs.md" <<'EOF'
@@ -153,136 +145,151 @@ metadata:
   type: user
 ---
 
-# Prefers pnpm + strict TypeScript
+# Prefers pnpm + strict TS
 
-The monorepo uses pnpm workspaces. `strict: true` everywhere, no
-`any` escapes. Prefers small, reviewable PRs over big drops.
+The monorepo uses pnpm workspaces. `strict: true` everywhere,
+no `any` escapes. Prefers small, reviewable PRs.
 EOF
 
-cat > "$M/claude-api-links.md" <<'EOF'
+cat > "$M/design-tokens.md" <<'EOF'
 ---
-name: claude-api-links
-description: The tabs that stay open while debugging model behavior
+name: design-tokens
+description: Where colours and spacing live, and how to regenerate them
 metadata:
   type: reference
 ---
 
-# Claude API docs + status page
+# Design tokens in tokens.json
 
-- Docs: https://docs.anthropic.com
-- Status: https://status.anthropic.com
-- Spend dashboard: `grafana/nimbus-llm-spend`
+- Colours, spacing and radii: `app/assets/tokens.json`
+- Generated CSS: `app/assets/tokens.css` (don't edit it)
+- Regenerate with `pnpm tokens` after any change
 EOF
 
 cat > "$M/MEMORY.md" <<'EOF'
-# nimbus-chat — project memory
+# console-ui — project memory
 
-- [Stream tokens over SSE](sse-streaming.md) — stateless server, free reconnects
-- [Prefers pnpm + strict TypeScript](user-prefs.md) — workspace and review habits
-- [Claude API docs + status page](claude-api-links.md) — debugging bookmarks
+- [Nuxt 4 + Nuxt UI, no extra kit](nuxt-ui-only.md) — one kit, one theme
+- [Prefers pnpm + strict TS](user-prefs.md) — workspace and review habits
+- [Design tokens in tokens.json](design-tokens.md) — where colours and spacing live
 EOF
 
-# --- eval-harness ----------------------------------------------------------
-M="$(make_project eval-harness)"
+# --- docs-rag --------------------------------------------------------------
+M="$(make_project docs-rag)"
 
-cat > "$SRC/eval-harness/CLAUDE.md" <<'EOF'
-# eval-harness
+cat > "$SRC/docs-rag/CLAUDE.md" <<'EOF'
+# docs-rag
 
-Runs the golden set against a prompt or model change and scores it.
+Answers questions over the product docs: chunking, embeddings,
+retrieval and the answer prompt.
 
-- A new case needs a failure-mode tag, or the report can't group it.
-- Scores are only comparable within one model version. Say which.
+- The embedding model is pinned. A change means a full re-embed.
+- Score every change against `evals/golden` before it merges.
 - Never edit a golden answer to make a run pass.
 EOF
 
-cat > "$M/golden-set.md" <<'EOF'
+cat > "$M/embedding-chunking-defaults.md" <<'EOF'
 ---
-name: golden-set
-description: 40 tagged prompts gate every prompt or model change
+name: embedding-chunking-defaults
+description: The chunk, embedding and retrieval settings that moved recall
 metadata:
   type: project
 ---
 
-# Golden set: 40 tagged prompts
+# Embedding + chunking defaults
 
-Lives in `evals/golden/`. Every case carries a failure-mode tag
-(`hallucination`, `refusal`, `format`), so a regression names what
-broke instead of just dropping a score.
+Recall@5 was flat until the chunks got smaller.
+
+## What works
+
+- **Chunks:** 400 tokens, 50-token overlap
+- **Embeddings:** a small local model, pinned by version
+- **Retrieval:** top-8 by cosine, reranked to top-3
+
+## Why
+
+Big chunks mixed two topics per vector.
+
+Reranking moved recall@5 (+9 pts), not a bigger `top_k`.
+
+Related: [[pin-embedding-model]], so scores stay comparable.
 EOF
 
-cat > "$M/run-evals-first.md" <<'EOF'
+cat > "$M/pin-embedding-model.md" <<'EOF'
 ---
-name: run-evals-first
-description: No prompt change ships without a green eval run
+name: pin-embedding-model
+description: Pin the exact embedding model version; a change means a re-embed
 metadata:
   type: feedback
 ---
 
-# Run evals before prompt edits
+# Pin the embedding model version
 
-**Why:** prompt edits look harmless and regress quietly; the golden
-set catches what code review cannot.
+**Why:** a new embedding model moves every vector, so old and
+new chunks stop matching and recall drops with no error.
 
-**How to apply:** run `make eval` before pushing anything under
-`prompts/`, and paste the score table into the PR.
+**How to apply:** pin the model's exact version in config;
+a change means re-embedding the whole corpus in one run.
 EOF
 
-cat > "$M/score-dashboard.md" <<'EOF'
+cat > "$M/eval-set.md" <<'EOF'
 ---
-name: score-dashboard
-description: Where the nightly eval scores land
+name: eval-set
+description: 60 tagged questions in evals/golden, run with pnpm eval
 metadata:
   type: reference
 ---
 
-# Nightly eval scores dashboard
+# Eval set lives in evals/golden
 
-- Scores: `grafana/nimbus-evals`, per failure-mode tag
-- Raw transcripts: `s3://nimbus-evals/runs/`
+- 60 tagged questions with their expected sources
+- Run it with `pnpm eval`; scores land in `evals/runs/`
+- Tags: `missed-source`, `wrong-source`, `no-answer`
 EOF
 
 cat > "$M/MEMORY.md" <<'EOF'
-# eval-harness — project memory
+# docs-rag — project memory
 
-- [Golden set: 40 tagged prompts](golden-set.md) — regressions name what broke
-- [Run evals before prompt edits](run-evals-first.md) — make eval, paste the table
-- [Nightly eval scores dashboard](score-dashboard.md) — grafana and raw transcripts
+- [Embedding + chunking defaults](embedding-chunking-defaults.md) — the settings that moved recall
+- [Pin the embedding model version](pin-embedding-model.md) — a new model moves every vector
+- [Eval set lives in evals/golden](eval-set.md) — 60 tagged questions
 EOF
 
 # --- plans (~/.claude/plans, what plan mode writes) -------------------------
-cat > "$PLANS/streaming-tool-use.md" <<'EOF'
-# Plan: Stream tool use into the composer
+cat > "$PLANS/mcp-server-for-docs.md" <<'EOF'
+# Plan: Add an MCP server for docs
 
-Tool calls currently land only after the turn finishes, so a long
-search looks like a hang.
+Agents in other repos ask docs-rag by copy and paste.
+An MCP server would let them call it as a tool.
 
-1. Emit `tool_use` and `tool_result` as their own SSE events
-2. Render a collapsed row per call, expandable on click
-3. Keep the transcript scrolled to the newest event
-4. Add a Playwright case for a turn with two tool calls
+1. Expose one `search_docs` tool that returns cited chunks
+2. Run it over stdio first, with no network listener
+3. Add it to `.mcp.json` and try it from a real session
+4. Log each call's query and latency, never the answer text
 EOF
 
-cat > "$PLANS/prompt-cache-rollout.md" <<'EOF'
-# Plan: Cache the system prompt
+cat > "$PLANS/fine-tune-router.md" <<'EOF'
+# Plan: Fine-tune a small router
 
-The system prompt and the tool definitions are resent on every turn.
+Every request goes to the large model, even a status check.
+A small classifier could send the easy half elsewhere.
 
-1. Split the prompt into a stable prefix and the per-turn tail
-2. Mark the prefix as cacheable
-3. Log cache reads and writes per request
-4. Compare spend over a week before rolling it out everywhere
+1. Label 2k past requests as easy or hard
+2. Fine-tune a small model on the labels (LoRA, one GPU)
+3. Compare its accuracy with a prompt-only baseline
+4. Ship it behind a flag only if accuracy stays above 95%
 EOF
 
-cat > "$PLANS/cross-encoder-rerank.md" <<'EOF'
-# Plan: Try a cross-encoder reranker
+cat > "$PLANS/stream-agent-steps.md" <<'EOF'
+# Plan: Stream agent steps to the UI
 
-Reranking is the step that moved accuracy, so it is worth a better
-model before anything else is tuned.
+The console shows a run only when it ends, so a long run
+looks stuck.
 
-1. Score the golden set with the current reranker as a baseline
-2. Swap in the cross-encoder behind a flag
-3. Compare accuracy and added latency per failure-mode tag
-4. Keep it only if p95 latency stays under budget
+1. Emit each tool call and its result as its own SSE event
+2. Render a collapsed row per step, expandable on click
+3. Keep the view scrolled to the newest step
+4. Add a Playwright case for a run with two tool calls
 EOF
 
 echo "demo home staged at: $DEMOHOME"

@@ -1,9 +1,9 @@
 # Regenerating the README screenshot
 
 `../tui.png` is a real capture of the TUI over the staged, fictional demo data
-in `setup.sh` — an imaginary AI product ("nimbus"), its eval harness, and the
-memories, plans and instruction files a team would actually accumulate around
-them. Every project, path and dashboard name is made up. Re-run it after any UI
+in `setup.sh` — an imaginary agent platform (a runner, a web console and a docs
+search), and the memories, plans and instruction files a team would actually
+accumulate around them. Every project, path and dashboard name is made up. Re-run it after any UI
 change so the screenshot never drifts from the app.
 
 Requires [vhs](https://github.com/charmbracelet/vhs) (`brew install vhs`).
@@ -54,7 +54,7 @@ was caught only by looking at a capture rather than trusting it:
   three project `CLAUDE.md` files unreadable and `files` silently drops from 7 to
   4. Always re-run `setup.sh` immediately before capturing.
 
-The tape selects the "RAG pipeline defaults" memory (`Down 4`). **`Down` steps
+The tape selects the "Embedding + chunking defaults" memory (`Down 6`). **`Down` steps
 between memory rows only** — project headers and the blank row between groups are
 skipped — so count memories, not screen lines. Within a project, **memories sort
 by type (project, feedback, user, reference) and then alphabetically by title**;
