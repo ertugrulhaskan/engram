@@ -472,6 +472,21 @@ filename. The id is assigned once, on the first promote.
   under this file's name too (shared under it before; a new id would be refused as a
   different memory at that path).
 
+  **Another project counts too** (`heldElsewhere`). "Still a local file" is also true
+  when a different project's memory folder under the same projects root holds a file of
+  that old name with the same id: `cp` of a shared memory into project B, promoted from
+  B, would otherwise read A's `a.md` as gone and delete its store copy. `renamedFrom`
+  then leaves that store copy alone and `copiedFrom` gives the file a new id. If those
+  folders cannot be listed, or the promoted file is not in a `<project>/memory/` folder,
+  the answer is "unknown": the store copy is kept, and the file is not called a copy, so
+  it keeps its id. The exception is a clone of the same repository: the TUI
+  passes the memory dirs of the other projects with the placement's key
+  (`PromoteItem.CloneDirs`, the key map Pull uses), and a holder in one of those is
+  skipped, because Pull keeps a clone in step by id and its old-named file follows the
+  rename. `global/` has no clones, so the list is ignored there, and an empty list
+  means every other project counts. A global memory held in two projects is therefore
+  always a copy, and renaming one leaves the old team file.
+
   **Every memory in a batch is scanned**, not just the first — a batch must not become
   a way to walk a credential past the guard. Flagged memories are decided one at a
   time: `y` includes, `n` skips (leaving that one personal), `esc` abandons the batch.

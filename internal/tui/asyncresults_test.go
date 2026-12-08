@@ -343,3 +343,76 @@ func TestHelpListsEveryTeamVerbUnclipped(t *testing.T) {
 		}
 	}
 }
+
+// A scan result that lands late belongs to the batch it was started for. With a
+// second batch's scope picker open, the first batch's flagged result used to
+// disarm the second one: Enter then took the single-memory path with an empty
+// path and reported "secret scan failed".
+func TestLateBatchScanResultLeavesTheNextBatchAlone(t *testing.T) {
+	m := ready(t)
+	m.scanAction = "block"
+	m.marks = map[string]bool{sampleMemories()[0].Path: true}
+
+	// Batch 1: scope picked, its scan is in flight. The marks stay set.
+	next, _ := m.actionPromoteBatch()
+	m = next.(Model)
+	scanned := m.batchGen
+	m.mode = modeNormal
+
+	// The user presses P again: batch 2's scope picker opens.
+	next, _ = m.actionPromoteBatch()
+	m = next.(Model)
+	if m.mode != modePromoteScope || len(m.batchItems) != 1 {
+		t.Fatalf("setup: second batch not armed (mode=%v items=%d)", m.mode, len(m.batchItems))
+	}
+
+	// Batch 1's scan returns with a finding.
+	flagged := []flaggedMemory{{item: batchItem{path: "/nowhere/x.md", title: "x", placement: "global"}, findings: oneFinding()}}
+	next, _ = m.applyBatchScanResult(batchScanFinishedMsg{gen: scanned, flagged: flagged})
+	m = next.(Model)
+	if m.mode != modePromoteScope || len(m.batchItems) != 1 {
+		t.Errorf("the late result disarmed the second batch: mode=%v items=%d", m.mode, len(m.batchItems))
+	}
+}
+
+// A batch cancelled while its scan runs must stay cancelled. Esc clears the
+// marks and the batch, but the scan was already off the UI thread; its clean
+// result used to promote the memories the user had just cancelled.
+func TestCancelledBatchScanResultDoesNothing(t *testing.T) {
+	m := ready(t)
+	m.scanAction = "block"
+	m.marks = map[string]bool{sampleMemories()[0].Path: true}
+
+	next, _ := m.actionPromoteBatch()
+	m = next.(Model)
+	scanned := m.batchGen
+	items := m.batchItems
+	m.mode = modeNormal // Enter was pressed: the scan is in flight
+
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = next.(Model)
+	if len(m.marks) != 0 || len(m.batchItems) != 0 {
+		t.Fatalf("setup: esc did not cancel the batch (marks=%d items=%d)", len(m.marks), len(m.batchItems))
+	}
+
+	next, cmd := m.applyBatchScanResult(batchScanFinishedMsg{gen: scanned, clean: items})
+	got := next.(Model)
+	if cmd != nil {
+		t.Error("a cancelled batch's clean scan result started a promote")
+	}
+	if got.mode != modeNormal {
+		t.Errorf("mode = %v, want the normal view", got.mode)
+	}
+
+	// Flagged and failed results of a cancelled batch are dropped too.
+	flagged := []flaggedMemory{{item: items[0], findings: oneFinding()}}
+	for name, msg := range map[string]batchScanFinishedMsg{
+		"flagged": {gen: scanned, flagged: flagged},
+		"error":   {gen: scanned, err: errors.New("unreadable")},
+	} {
+		next, cmd = m.applyBatchScanResult(msg)
+		if cmd != nil || next.(Model).mode != modeNormal || next.(Model).status != m.status {
+			t.Errorf("%s result of a cancelled batch was not dropped", name)
+		}
+	}
+}

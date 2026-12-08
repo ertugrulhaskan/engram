@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -18,6 +19,12 @@ import (
 type PromoteItem struct {
 	Path      string
 	Placement string
+	// CloneDirs are the memory dirs of the other local clones of the project
+	// Placement names (the same remote key, as Pull reads it). A file that one of
+	// them holds under an old name does not make the promote a copy: Pull keeps a
+	// clone in step by id, so a rename may move the store copy. Ignored for
+	// "global", which has no clones; empty means every other project counts.
+	CloneDirs []string
 }
 
 // Promote copies a personal memory into the team store and marks it shared. The
@@ -202,6 +209,7 @@ type preparedPromotion struct {
 	synced  string      // the anchor the local file carried before this promote, "" for none
 	digest  string      // the digest of the content being promoted (the new anchor)
 	stamped string      // the content both copies receive
+	clones  []string    // PromoteItem.CloneDirs, already dropped for "global"
 }
 
 // preparePromotion resolves one item's destination and computes its stamped
@@ -224,6 +232,13 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		return p, fmt.Errorf("refusing to promote through a symlink in the team store")
 	}
 
+	// Clones are honoured only for a project placement; "global" has none, so a
+	// second copy there is a copy the user made and the store keeps its file.
+	var clones []string
+	if it.Placement != "global" {
+		clones = it.CloneDirs
+	}
+
 	raw, err := os.ReadFile(it.Path)
 	if err != nil {
 		return p, err
@@ -233,7 +248,7 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		return p, fmt.Errorf("reading engram frontmatter: %v", err)
 	}
 	id := existing.ID
-	if id != "" && copiedFrom(it.Path, id, dest, storePaths[id]) {
+	if id != "" && copiedFrom(it.Path, id, dest, storePaths[id], clones) {
 		// A copy of a shared memory is a memory of its own: shared under the
 		// copied id, the store held two files claiming one memory. Its sync
 		// anchor was the original's, so it goes with the id.
@@ -294,7 +309,7 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		mode = fi.Mode().Perm()
 	}
 	return preparedPromotion{orig: raw, mode: mode, memPath: it.Path, rel: rel, dest: dest, id: id,
-		synced: existing.SyncedHash, digest: digest, stamped: stamped}, nil
+		synced: existing.SyncedHash, digest: digest, stamped: stamped, clones: clones}, nil
 }
 
 // renamedFrom lists the store copies of p's memory that sit in the folder p was
@@ -353,6 +368,9 @@ func renamedFrom(dir string, p preparedPromotion, owner string, copies, raws []s
 				continue
 			}
 		}
+		if held, known := heldElsewhere(p.memPath, filepath.Base(path), p.id, p.clones); held || !known {
+			continue // another project still has that file (a copy, not a rename), or we can't tell: keep it
+		}
 		if rel, err := filepath.Rel(dir, path); err == nil {
 			out = append(out, rel)
 		}
@@ -373,7 +391,7 @@ func renamedFrom(dir string, p preparedPromotion, owner string, copies, raws []s
 // second placement, not a duplicate. And where the store already holds the id
 // under dest's name too, the file was shared under that id before this
 // release; a new id would only be refused as a different memory at that path.
-func copiedFrom(memPath, id, dest string, paths []string) bool {
+func copiedFrom(memPath, id, dest string, paths, clones []string) bool {
 	local, err := os.Stat(memPath)
 	if err != nil {
 		return false
@@ -386,6 +404,10 @@ func copiedFrom(memPath, id, dest string, paths []string) bool {
 		}
 		if strings.EqualFold(filepath.Base(path), filepath.Base(dest)) {
 			return false
+		}
+		if held, _ := heldElsewhere(memPath, filepath.Base(path), id, clones); held {
+			other = true
+			continue
 		}
 		sibling := filepath.Join(filepath.Dir(memPath), filepath.Base(path))
 		sfi, err := os.Lstat(sibling)
@@ -401,6 +423,38 @@ func copiedFrom(memPath, id, dest string, paths []string) bool {
 		}
 	}
 	return other
+}
+
+// heldElsewhere reports whether a memory of another project folder still has a
+// file called name that carries id. A store folder (global/ and a shared
+// projects/<key>/) takes promotes from every project, so "the old name is gone
+// beside the promoted file" proves nothing while another project keeps it:
+// `cp` of a shared memory into project B and a promote from there must not
+// delete the original's team copy. The projects root is taken from memPath's
+// place in it (root/<project>/memory/<file>), the layout Discover reads. known is
+// false when that cannot be checked, and held is then false as well.
+func heldElsewhere(memPath, name, id string, clones []string) (held, known bool) {
+	// An unlistable projects root, or a layout that is not <project>/memory/<file>,
+	// is "unknown": renamedFrom then keeps the store copy, and copiedFrom does not
+	// call the file a copy, so a plain rename keeps its id. (Discover skips an
+	// unreadable file or folder inside the root without an error, so that one is
+	// not caught.)
+	if filepath.Base(filepath.Dir(memPath)) != "memory" {
+		return false, false
+	}
+	mems, err := memory.Discover(filepath.Dir(filepath.Dir(filepath.Dir(memPath))))
+	if err != nil {
+		return false, false
+	}
+	here := filepath.Dir(memPath)
+	for _, m := range mems {
+		dir := filepath.Dir(m.Path)
+		if dir != here && !slices.Contains(clones, dir) &&
+			strings.EqualFold(filepath.Base(m.Path), name) && m.Shared.ID == id {
+			return true, true
+		}
+	}
+	return false, true
 }
 
 // accountedFor reports whether removing a store copy of p's memory loses nothing

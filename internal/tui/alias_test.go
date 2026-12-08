@@ -692,3 +692,31 @@ func TestNewAdoptsTheDroppedAliasList(t *testing.T) {
 		t.Errorf("aliases after New = %v; want none, the entry was ignored", m.aliases)
 	}
 }
+
+// A promote carries the memory dirs of the other clones of its project, from the
+// same key map pull uses: only dirs whose key equals a project placement, never
+// for "global", and never from a project with another key or none.
+func TestPromoteItemsCarryCloneDirsOnlyForProjectPlacements(t *testing.T) {
+	const key = "github.com/acme/app"
+	targets := []team.ProjectTarget{
+		{Key: key, MemoryDir: "/a/memory"},
+		{Key: key, MemoryDir: "/b/memory"},
+		{Key: "github.com/acme/other", MemoryDir: "/c/memory"},
+		{Key: "alias/acme", MemoryDir: "/d/memory"},
+		{Key: "", MemoryDir: "/e/memory"},
+	}
+	got := promoteItems([]batchItem{
+		{path: "/a/memory/x.md", placement: key},
+		{path: "/a/memory/y.md", placement: "global"},
+		{path: "/e/memory/z.md", placement: "github.com/acme/none"},
+	}, targets)
+	want := [][]string{{"/a/memory", "/b/memory"}, nil, nil}
+	for i, w := range want {
+		if !reflect.DeepEqual(got[i].CloneDirs, w) {
+			t.Errorf("item %d (%s) CloneDirs = %v, want %v", i, got[i].Placement, got[i].CloneDirs, w)
+		}
+	}
+	if d := cloneDirs(targets, ""); d != nil {
+		t.Errorf("empty placement got %v, want none", d)
+	}
+}

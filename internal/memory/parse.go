@@ -56,7 +56,7 @@ func parseIndexLine(line string) (title, target, hook string, ok bool) {
 		if body[i] != ']' || body[i+1] != '(' {
 			continue
 		}
-		if titleEnd >= 0 && i > titleEnd && closesLaterBracket(body, titleEnd, i) {
+		if titleEnd >= 0 && i > titleEnd && inHook(body, titleEnd, i) {
 			continue // a link inside the hook, not the bullet's own
 		}
 		// Try each ")" after the "(" in turn, so a filename's own parentheses —
@@ -98,21 +98,27 @@ func balancedClose(s string) int {
 	return -1
 }
 
-// closesLaterBracket reports whether the "]" at i closes a "[" that was opened
-// after titleEnd, the "]" that balanced the bullet's opening bracket. Such a
-// pair is a link of its own inside the hook. A "]" with no such "[" before it is
-// a stray one, which a title can hold ("Fix handlers](ctx) call").
-func closesLaterBracket(s string, titleEnd, i int) bool {
+// inHook reports whether the "](" at i belongs to a link inside the bullet's
+// hook rather than being the bullet's own. It does when its "]" closes a "["
+// opened after titleEnd, the "]" that balanced the bullet's opening bracket, and
+// the title is itself followed by a parenthesis before that "[": the bullet's own
+// link was already complete ("[RFC](https://…) — related: [A](a.md)", or a
+// "(see the wiki)" aside). Text between a title and a later link is otherwise a
+// leading tag ("- [WIP] [Title](a.md)", "- [WIP]: [Title](a.md)"), so the link
+// after it is the bullet's own, as it always was. A "]" with no such "[" before it
+// is a stray one, which a title can hold ("Fix handlers](ctx) call").
+func inHook(s string, titleEnd, i int) bool {
 	depth := 0
 	for j := i - 1; j > titleEnd; j-- {
 		switch s[j] {
 		case ']':
 			depth++
 		case '[':
-			if depth == 0 {
-				return true
+			if depth > 0 {
+				depth--
+				continue
 			}
-			depth--
+			return strings.HasPrefix(strings.TrimLeft(s[titleEnd+1:j], " \t"), "(")
 		}
 	}
 	return false

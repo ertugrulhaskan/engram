@@ -128,6 +128,7 @@ type Model struct {
 	// a time so each gets its own decision. Everything is decided before the first
 	// write, so the accepted memories still land as one commit.
 	batchItems   []batchItem     // marked memories, each carrying its own project key
+	batchGen     int             // counts armed batches, so a late scan result can tell if it is still the current one
 	scanFlagged  []flaggedMemory // memories the scan flagged, awaiting a per-memory call
 	scanIdx      int             // which flagged memory the modal is asking about
 	scanAccepted []batchItem     // clean or overridden, waiting for the single commit

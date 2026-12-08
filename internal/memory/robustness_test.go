@@ -38,6 +38,12 @@ func TestIndexLineTargets(t *testing.T) {
 		{"- [Fix handlers](ctx) call](fix.md) — an unbalanced title with its own ](", "fix.md"},
 		{"- [Fix a] b](fix.md) — a title with a stray ]", "fix.md"},
 		{"- [a [b](c.md) — a title with a stray [", "c.md"},
+		{"- [WIP] [Title](a.md)", "a.md"},
+		{"- [WIP] [Title](a.md) — hook", "a.md"},
+		{"- [a] and [b](b.md)", "b.md"},
+		{"- [WIP]: [Title](a.md)", "a.md"},
+		{"- [WIP] Fix: [Title](a.md)", "a.md"},
+		{"- [WIP] — [Title](a.md)", "a.md"},
 		{"plain text, not a bullet", ""},
 	}
 	for _, c := range cases {

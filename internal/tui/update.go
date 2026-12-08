@@ -175,7 +175,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// partway through the writes is idempotent to retry. Either way the user
 		// fixes the cause and presses promote again rather than re-marking.
 		if msg.count > 0 && msg.err == nil {
-			m.marks, m.batchItems = nil, nil
+			m.marks = nil
+			m.disarmBatch()
 		}
 		switch {
 		case msg.err != nil:
@@ -296,7 +297,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var markCmd tea.Cmd
 		if dropped := m.pruneMarks(msg.mems); dropped > 0 && wasBatch {
 			m.mode = modeNormal
-			m.batchItems = nil
+			m.disarmBatch()
 			markCmd = m.setCancel("marked memories changed on disk — batch cancelled")
 		}
 		// Once per failure, not on every reload: a reload follows every
@@ -548,7 +549,8 @@ func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// count before anything moves.
 		if len(m.marks) > 0 && m.caps().Share {
 			n := len(m.marks)
-			m.marks, m.batchItems = nil, nil
+			m.marks = nil
+			m.disarmBatch()
 			return m, m.setCancel(pluralLine(n, "1 mark cleared", "%d marks cleared"))
 		}
 		if m.search.Value() != "" {

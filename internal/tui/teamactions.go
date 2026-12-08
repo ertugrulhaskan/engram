@@ -57,7 +57,7 @@ func (m Model) actionPromote() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	key, state := team.ResolveKey(it.ProjectDir, m.aliases[it.MemDir]) // "" when the project has neither a remote nor an alias
-	m.batchItems = nil                                                 // this promote is the cursor row, not a leftover batch
+	m.disarmBatch()                                                    // this promote is the cursor row, not a leftover batch
 	m.promotePath = it.Path
 	m.promoteTitle = it.Title
 	m.promoteKey = key

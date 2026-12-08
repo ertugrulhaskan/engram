@@ -443,7 +443,9 @@ func TestTeammatePromoteAfterARenameKeepsOneStoreCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mateDir := filepath.Join(root, "mate-proj", "memory")
+	// Their own projects folder, not a second project of mine: a project beside
+	// mine holding old-name.md would be a copy of it, not another machine.
+	mateDir := filepath.Join(root, "mate-machine", "mate-proj", "memory")
 	if err := os.MkdirAll(mateDir, 0o755); err != nil {
 		t.Fatal(err)
 	}

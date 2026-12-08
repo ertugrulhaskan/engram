@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-07
+## [0.8.0] - 2026-12-08
 
 ### Changed
 - **The website moved to its own repository.** The address stays engram.im; this repository
@@ -189,6 +189,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Running the tests no longer writes your real config.** `go test ./...` replaced
   `~/.config/engram/config.json` with a test's alias. The test packages that touch the
   config now point it at an empty read-only directory first (`internal/testenv`).
+- **Promoting a copy of a shared memory from another project no longer deletes the
+  original's team copy.** After `cp a.md b.md` into a second project, promoting `b.md`
+  to the same place (`global` or the same project key) looked for `a.md` only beside
+  `b.md`, found nothing, took it for a rename and removed `global/a.md` from the team
+  store while the first project still had `a.md`. A shared file another project still
+  holds is now left alone, and the copy is shared under an id of its own. Another clone
+  of the same repository is not a copy: renaming a project memory still moves its team
+  copy, and the other clone follows on its next pull. A global memory held in two
+  projects is always treated as a copy, so renaming one leaves the old team file.
+- **A batch promote cancelled during its secret scan no longer goes ahead.** Pressing
+  `esc` (which clears the marks), a reload that leaves no marked memory, or starting a
+  promote from another row, while the scan of a batch still ran, left that scan running.
+  When it finished, a clean result promoted the memories you had just cancelled, and a
+  flagged one opened the warning for them. A result for a batch that is no longer the
+  current one is now dropped.
+- **A bullet with a tag before its link is read as a memory bullet again.** An index
+  line like `- [WIP] [Title](a.md)` was no longer matched to `a.md`, so the index
+  showed drift, a reconcile added a second bullet and deleting the memory left the old
+  line behind. Links inside a hook (`- [RFC](https://…) — related: [A](a.md)`) are still
+  not mistaken for the bullet's own.
 
 ### Security
 - **A previewed file can no longer send escape sequences other than text styling to the
