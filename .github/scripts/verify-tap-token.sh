@@ -12,7 +12,7 @@ set -euo pipefail
 TAP="${TAP_REPO:-ertugrulhaskan/homebrew-tap}"
 
 if [ -z "${GH_TOKEN:-}" ]; then
-  echo "::error::HOMEBREW_TAP_TOKEN is empty or unset in this repo's Actions secrets."
+  echo "::error::HOMEBREW_TAP_TOKEN is empty or unset. It lives only in the 'release' environment's secrets, so this job must name that environment."
   exit 1
 fi
 

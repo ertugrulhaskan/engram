@@ -15,6 +15,9 @@ permissions: {}
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # The tap token is a secret of the `release` environment only (see release.yml), so
+    # this job must name the environment to read it, and waits for approval like a release.
+    environment: release
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
