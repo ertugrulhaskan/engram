@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
@@ -97,14 +97,14 @@ func (m Model) driftBanner(it Item) string {
 	// sanitizeLine (or clip), and this one reached the frame raw when it fit.
 	full := sanitizeLine(it.Context) + ": " + cause
 	avail := w - 3 - 1 // " △ " lead and a trailing cell
-	chipW := runewidth.StringWidth("[R reconcile]") + 2
+	chipW := ansi.StringWidth("[R reconcile]") + 2
 	chipTxt := "[R reconcile]"
 	clipped := full
 	switch {
-	case runewidth.StringWidth(full)+chipW <= avail:
-	case runewidth.StringWidth(cause)+chipW <= avail:
+	case ansi.StringWidth(full)+chipW <= avail:
+	case ansi.StringWidth(cause)+chipW <= avail:
 		clipped = cause
-	case runewidth.StringWidth(cause) <= avail:
+	case ansi.StringWidth(cause) <= avail:
 		clipped, chipTxt = cause, ""
 	default:
 		clipped, chipTxt = clip(cause, avail), ""
@@ -158,7 +158,7 @@ func (m Model) badgeColW() int {
 	w := 0
 	for _, r := range m.rows {
 		if r.kind == rowMemory && r.item.Badge != "" {
-			if l := runewidth.StringWidth(r.item.Badge); l > w {
+			if l := ansi.StringWidth(r.item.Badge); l > w {
 				w = l
 			}
 		}
@@ -174,7 +174,7 @@ func (m Model) badgeColW() int {
 const markGlyph = "✓"
 
 // markColW is the width of the batch-promote mark column: the glyph plus its
-// trailing gap, measured with the same runewidth oracle memRow pads with so the
+// trailing gap, measured with the same ruler memRow pads with (see clip) so the
 // column cannot drift from what is drawn. Collapses to 0 whenever nothing is
 // marked, which keeps every single-select view byte-identical to before marking
 // existed.
@@ -182,19 +182,19 @@ func (m Model) markColW() int {
 	if !m.caps().Share || len(m.marks) == 0 {
 		return 0
 	}
-	return runewidth.StringWidth(markGlyph) + 1
+	return ansi.StringWidth(markGlyph) + 1
 }
 
 // syncColW is the width of the right-aligned team-sync pill column: the widest
-// bracketed state word ("[conflict]") in view. Measured with the same runewidth
-// oracle memRow pads with, so the column can't drift. Collapses to 0 when
+// bracketed state word ("[conflict]") in view. Measured with the same ruler
+// memRow pads with (see clip), so the column can't drift. Collapses to 0 when
 // nothing in view carries a sync state, so the feature is invisible for anyone
 // not using team sharing.
 func (m Model) syncColW() int {
 	w := 0
 	for _, r := range m.rows {
 		if r.kind == rowMemory && r.item.SyncBadge != "" {
-			if l := runewidth.StringWidth("[" + r.item.SyncBadge + "]"); l > w {
+			if l := ansi.StringWidth("[" + r.item.SyncBadge + "]"); l > w {
 				w = l
 			}
 		}
@@ -210,7 +210,7 @@ func (m Model) scopeColW() int {
 	w := 0
 	for _, r := range m.rows {
 		if r.kind == rowMemory {
-			if l := runewidth.StringWidth(r.item.Scope); l > w {
+			if l := ansi.StringWidth(r.item.Scope); l > w {
 				w = l
 			}
 		}
@@ -266,7 +266,7 @@ func (m Model) rightColW(leftCols int) int {
 	maxr := 0
 	for _, r := range m.rows {
 		if r.kind == rowMemory {
-			if l := runewidth.StringWidth(r.item.Right); l > maxr {
+			if l := ansi.StringWidth(r.item.Right); l > maxr {
 				maxr = l
 			}
 		}
@@ -290,7 +290,7 @@ func (m Model) rightColW(leftCols int) int {
 func (m Model) headerRow(r row) string {
 	t := m.theme()
 	suffix := fmt.Sprintf(" (%d)", r.count)
-	label := clip(r.label, m.listW-2-runewidth.StringWidth(suffix))
+	label := clip(r.label, m.listW-2-ansi.StringWidth(suffix))
 	return fg(r.color).Render("▌ ") + fgb(r.color).Render(label) + fg(t.Dim).Render(suffix)
 }
 
@@ -430,7 +430,7 @@ func (m Model) previewPane() string {
 	meta, used := "", 0
 	if it.Badge != "" {
 		meta = fg(it.BadgeColor).Bold(true).Render(it.Badge) + " "
-		used = runewidth.StringWidth(it.Badge) + 1
+		used = ansi.StringWidth(it.Badge) + 1
 	}
 	scopePill, scopeUsed := "", 0
 	if it.Scope != "" {
@@ -440,7 +440,7 @@ func (m Model) previewPane() string {
 		}
 		pill := "[" + it.Scope + "]"
 		scopePill = " " + fg(sc).Bold(true).Render(pill)
-		scopeUsed = runewidth.StringWidth(pill) + 1
+		scopeUsed = ansi.StringWidth(pill) + 1
 	}
 	rest := shortPath(it)
 	// A rule file's scoping note ("applies to src/**") sits between the path
@@ -511,7 +511,7 @@ func (m Model) syncStrip(it Item) []string {
 	if key, verb := offeredAction(it.Sync); key != "" {
 		chipTxt = "[" + key + " " + verb + "]"
 	}
-	sentAvail := w - 2*previewPad - 2 - runewidth.StringWidth(chipTxt) - 1
+	sentAvail := w - 2*previewPad - 2 - ansi.StringWidth(chipTxt) - 1
 	if chipTxt != "" && sentAvail < 12 {
 		chipTxt = ""
 		sentAvail = w - 2*previewPad - 2
@@ -544,7 +544,7 @@ func (m Model) syncStrip(it Item) []string {
 	right2 := ""
 	// The stamp clips to what the gauge leaves over, and vanishes rather than
 	// crowding it on very narrow panes.
-	if stamp := clip(m.stripStamp(it), w-lipgloss.Width(left2)-previewPad-1); stamp != "" && runewidth.StringWidth(stamp) >= 4 {
+	if stamp := clip(m.stripStamp(it), w-lipgloss.Width(left2)-previewPad-1); stamp != "" && ansi.StringWidth(stamp) >= 4 {
 		right2 = onbg(t.Dim, t.Bg2).Render(stamp + spaces(previewPad))
 	}
 
@@ -683,6 +683,14 @@ func (m Model) confirmModal() string {
 	}
 	return m.dialog("✕", "delete this "+it.Kind+"?", t.Danger,
 		body, []dialogAction{{"n cancel", false}, {"y delete", true}})
+}
+
+// sizeNewInput fits the new-memory input to its dialog: boxWidth minus 2 of
+// indent, 2 of prompt ("› ") and 1 cursor cell, so the line fills the dialog
+// without running past its border. Called when the dialog opens and on every
+// resize, which used to size it to the preview pane instead.
+func (m *Model) sizeNewInput() {
+	m.input.SetWidth(max(m.boxWidth()-5, 1))
 }
 
 // newModal is the new-memory title prompt: shared anatomy around a live input.

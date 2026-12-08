@@ -123,10 +123,24 @@ var projectRuleDirs = []ruleDir{
 // stable). A missing or unreadable directory yields nil. Both DiscoverDocs and
 // DocsSignature enumerate through here — the shared path is what makes a file
 // impossible to surface without also fingerprinting.
+//
+// The rule directory itself may be a symlink (rules shared from a dotfiles or a
+// team checkout). WalkDir hands a symlinked root to the callback as a file and
+// descends nowhere, so the link is resolved first and each file is reported
+// under the project's own path, which opens the same file. Links to
+// directories further down are still not followed.
 func ruleDirFiles(projDir string, rd ruleDir) []string {
 	var out []string
 	root := filepath.Join(projDir, rd.dir)
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	walkRoot := root
+	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		resolved, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil // a dangling link — nothing to list
+		}
+		walkRoot = resolved
+	}
+	_ = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
 				return fs.SkipDir // unreadable subdir — keep the rest
@@ -134,7 +148,9 @@ func ruleDirFiles(projDir string, rd ruleDir) []string {
 			return nil // missing dir or unreadable entry — nothing to list
 		}
 		if !d.IsDir() && strings.HasSuffix(d.Name(), rd.suffix) {
-			out = append(out, path)
+			if rel, err := filepath.Rel(walkRoot, path); err == nil {
+				out = append(out, filepath.Join(root, rel))
+			}
 		}
 		return nil
 	})

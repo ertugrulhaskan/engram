@@ -83,6 +83,9 @@ type Model struct {
 	status         string
 	statusKind     statusKind      // severity of the current status, picks its color
 	statusSeq      int             // generation, so an old auto-dismiss timer can't clear a newer status
+	statusHeld     bool            // the status arrived behind the palette or the filter; its timer starts when that closes
+	reloadFailed   bool            // the last reload failed; a second failure in a row stops the poll from retrying
+	helpTop        int             // first line of the key list shown in the ? overlay, when it is too tall for the frame
 	fsSig          string          // last-seen filesystem fingerprint; "" until the first poll baselines it
 	driftDir       string          // memory dir the drift flag was computed for (cache key)
 	driftOut       bool            // selected project's MEMORY.md is out of sync with its files
@@ -162,6 +165,9 @@ type Model struct {
 	secretPlacement string            // placement to promote to if the user overrides
 
 	version string // release version for the help/about footer; "" → "dev"
+
+	startupWarning string // what main could not load, shown on the first frame (WithStartupWarning)
+	plansWarned    bool   // "plans not reloaded" was shown for the current failure; a clean read clears it
 }
 
 // WithVersion sets the version string shown in the `?` help overlay's about
@@ -171,6 +177,19 @@ func (m Model) WithVersion(v string) Model {
 	m.version = v
 	return m
 }
+
+// WithStartupWarning names what main could not load before the TUI started (a
+// source, the config). Printed to stderr only, it was wiped by the alt screen
+// the same instant, and nothing reloads until a file changes, so the user saw
+// a source empty with no reason. The first frame shows it as a danger status.
+func (m Model) WithStartupWarning(s string) Model {
+	m.startupWarning = s
+	return m
+}
+
+// startupWarningMsg carries WithStartupWarning's text into Update, where a
+// status can be set with its timer.
+type startupWarningMsg struct{ text string }
 
 // New builds the initial model from the discovered memories, plans, and
 // read-only docs, applying persisted settings (theme, editor override).
@@ -301,4 +320,10 @@ func (m *Model) setTheme(idx int) tea.Cmd {
 	return nil
 }
 
-func (m Model) Init() tea.Cmd { return pollCmd(m.settingsGen) }
+func (m Model) Init() tea.Cmd {
+	if m.startupWarning == "" {
+		return pollCmd(m.settingsGen)
+	}
+	warn := m.startupWarning
+	return tea.Batch(pollCmd(m.settingsGen), func() tea.Msg { return startupWarningMsg{warn} })
+}

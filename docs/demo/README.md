@@ -3,19 +3,19 @@
 `../tui.png` is a real capture of the TUI over the staged, fictional demo data
 in `setup.sh` — an imaginary agent platform (a runner, a web console and a docs
 search), and the memories, plans and instruction files a team would actually
-accumulate around them. Every project, path and dashboard name is made up. Re-run it after any UI
-change so the screenshot never drifts from the app.
+accumulate around them. Every project, path and name in it is made up. Re-run it after
+any UI change so the screenshot never drifts from the app.
 
 Requires [vhs](https://github.com/charmbracelet/vhs) (`brew install vhs`).
 
 ```sh
 cd docs/demo
 # Stamp the version. A plain `go build` leaves it empty, and the header then
-# shows a long VCS pseudo-version (v0.2.2-0.2026…) that gets clipped mid-string
-# in the capture. Defaults to the latest release tag; at release time that tag
-# does not exist yet, so set VERSION to the one you are about to cut. The
-# `:?` guard matters — a shallow clone or a fork with no tags fetched would
-# otherwise stamp an empty string and silently bring the pseudo-version back.
+# shows `engram dev`, which is not what a release shows. Defaults to the latest
+# release tag; at release time that tag does not exist yet, so set VERSION to
+# the one you are about to cut. The `:?` guard matters — a shallow clone or a
+# fork with no tags fetched would otherwise stamp an empty string and the
+# capture would silently say `dev`.
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null)}"
 go build -ldflags "-s -w -X main.version=${VERSION:?no release tag — set VERSION=vX.Y.Z}" -o engram ../..
 bash setup.sh              # stage the fictional demo home

@@ -679,3 +679,51 @@ func TestDocsSignatureCoversRuleDirs(t *testing.T) {
 		})
 	}
 }
+
+// A rule directory that is itself a symlink (rules shared from a dotfiles or a
+// team checkout) is read like a real one, and its files keep the project's own
+// path. WalkDir does not descend into a symlinked root, so the directory used
+// to list nothing, and a project whose only instruction files lived there was
+// not a project at all.
+func TestRuleDirFilesFollowsASymlinkedRuleDir(t *testing.T) {
+	proj, shared := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(shared, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"a.mdc", filepath.Join("nested", "b.mdc"), "notes.md"} {
+		if err := os.WriteFile(filepath.Join(shared, rel), []byte("rule\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(proj, ".cursor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(proj, ".cursor", "rules")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+
+	got := ruleDirFiles(proj, projectRuleDirs[0])
+	want := []string{
+		filepath.Join(proj, ".cursor", "rules", "a.mdc"),
+		filepath.Join(proj, ".cursor", "rules", "nested", "b.mdc"),
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("ruleDirFiles = %v, want %v", got, want)
+	}
+	for _, p := range got {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("listed path does not open: %v", err)
+		}
+	}
+	if !hasRuleFile(proj) {
+		t.Error("a project whose rules sit behind a symlinked rule dir is not seen as a project")
+	}
+
+	// A dangling link lists nothing and is not an error.
+	if err := os.RemoveAll(shared); err != nil {
+		t.Fatal(err)
+	}
+	if got := ruleDirFiles(proj, projectRuleDirs[0]); len(got) != 0 {
+		t.Errorf("a dangling rule dir listed %v", got)
+	}
+}

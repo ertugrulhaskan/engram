@@ -7,23 +7,27 @@ import (
 )
 
 // promoteFinishedMsg reports the outcome of a background Promote. override
-// travels with it so the toast can say the secret-scan block was overridden.
+// travels with it so the toast can say the secret-scan block was overridden,
+// and flagged so it can say what the scan found when the policy is warn: that
+// promote goes ahead without a dialog, and its result toast replaces the
+// warning shown while the push ran.
 type promoteFinishedMsg struct {
 	pushed   bool
 	override bool
-	count    int // memories promoted in one commit; 0 or 1 = the single-memory wording
-	skipped  int // flagged memories the user declined during the scan walk
-	overrode int // flagged memories the user included anyway — never left unsaid
+	flagged  string // the scan's one-line finding under the warn policy, else ""
+	count    int    // memories promoted in one commit; 0 or 1 = the single-memory wording
+	skipped  int    // flagged memories the user declined during the scan walk
+	overrode int    // flagged memories the user included anyway — never left unsaid
 	err      error
 }
 
 // promoteCmd runs team.Promote off the UI thread. Promote keeps git output
 // captured, so it never disturbs the alt-screen — no tea.ExecProcess takeover is
 // needed; a push that needs interactive credentials simply reports pushed=false.
-func (m Model) promoteCmd(path, placement string, override bool) tea.Cmd {
+func (m Model) promoteCmd(path, placement string, override bool, flagged string) tea.Cmd {
 	return func() tea.Msg {
 		pushed, err := team.Promote(path, placement)
-		return promoteFinishedMsg{pushed: pushed, override: override, err: err}
+		return promoteFinishedMsg{pushed: pushed, override: override, flagged: flagged, err: err}
 	}
 }
 
@@ -63,7 +67,7 @@ func (m Model) updatePromoteScope(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			placement = m.promoteKey
 		}
 		if m.scanAction == "off" {
-			return m, m.promoteCmd(m.promotePath, placement, false)
+			return m, m.promoteCmd(m.promotePath, placement, false, "")
 		}
 		return m, m.scanCmd(m.promotePath, placement) // scan first; policy applied on the result
 	}

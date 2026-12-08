@@ -32,6 +32,12 @@ func TestIndexLineTargets(t *testing.T) {
 		{"- [Docs](https://example.com/guide.md) — external", ""},
 		{"- [Sub](sub/s.md) — elsewhere", ""},
 		{"- [Img](diagram.png)", ""},
+		{"- [RFC](https://example.com/rfc) — related: [A](a.md)", ""},
+		{"- [Docs](docs/x.md) — see [A](a.md)", ""},
+		{"- [RFC] (see the wiki) — related: [A](a.md)", ""},
+		{"- [Fix handlers](ctx) call](fix.md) — an unbalanced title with its own ](", "fix.md"},
+		{"- [Fix a] b](fix.md) — a title with a stray ]", "fix.md"},
+		{"- [a [b](c.md) — a title with a stray [", "c.md"},
 		{"plain text, not a bullet", ""},
 	}
 	for _, c := range cases {
@@ -77,6 +83,42 @@ func TestUpsertTouchesOnlyItsOwnBullet(t *testing.T) {
 	}
 	if n := strings.Count(got, "](b.md) — about b"); n != 1 {
 		t.Errorf("want exactly one refreshed B bullet, got %d:\n%s", n, got)
+	}
+}
+
+// A bullet for something that is not a memory (a URL, a subfolder note) can
+// mention one in its hook. It is still not that memory's bullet: before the fix
+// an upsert of a.md overwrote the RFC line, a delete of a.md removed it, and a
+// reconcile after a.md was gone dropped it as dangling.
+func TestHookLinkDoesNotClaimANonMemoryBullet(t *testing.T) {
+	const rfc = "- [RFC](https://example.com/rfc) — related: [A](a.md)"
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.md":    "---\nname: a\ndescription: about a\n---\n# A\n",
+		IndexFile: "# Memory index\n\n" + rfc + "\n",
+	})
+	if err := UpsertIndex(dir, "a.md"); err != nil {
+		t.Fatal(err)
+	}
+	got := indexText(t, dir)
+	if !strings.Contains(got, rfc+"\n") {
+		t.Errorf("the RFC bullet was rewritten:\n%s", got)
+	}
+	if !strings.Contains(got, "- [A](a.md) — about a\n") {
+		t.Errorf("a.md got no bullet of its own:\n%s", got)
+	}
+
+	if err := RemoveIndex(dir, "a.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "a.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ReconcileIndex(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := indexText(t, dir); !strings.Contains(got, rfc+"\n") {
+		t.Errorf("the RFC bullet was removed with a.md:\n%s", got)
 	}
 }
 
@@ -306,5 +348,165 @@ func TestIndexWriteKeepsHardLinks(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(link); !strings.Contains(string(b), "](a.md)") {
 		t.Errorf("the other hard link kept the old content:\n%s", b)
+	}
+}
+
+// --- create -----------------------------------------------------------------
+
+// A title that slugs to "memory" (the word itself, or any title with no ASCII
+// letter or digit, which falls back to it) must not be created as memory.md:
+// on a case-insensitive filesystem that IS MEMORY.md. With no index there yet,
+// the new memory took the index's name, and the upsert that followed wrote a
+// bullet into the memory's own body.
+func TestCreateNeverTakesTheIndexName(t *testing.T) {
+	for _, title := range []string{"Memory", "记忆", "!!!", ""} {
+		dir := t.TempDir()
+		path, err := Create(dir, title)
+		if err != nil {
+			t.Fatalf("Create(%q): %v", title, err)
+		}
+		if strings.EqualFold(filepath.Base(path), IndexFile) {
+			t.Errorf("Create(%q) made %s, which is the index on a case-insensitive disk", title, filepath.Base(path))
+		}
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := UpsertIndexForPath(path); err != nil {
+			t.Fatalf("UpsertIndexForPath: %v", err)
+		}
+		if after, _ := os.ReadFile(path); string(after) != string(before) {
+			t.Errorf("Create(%q): indexing rewrote the memory itself:\n%s", title, after)
+		}
+		if !strings.Contains(indexText(t, dir), "]("+filepath.Base(path)+")") {
+			t.Errorf("Create(%q): no bullet for %s in the index", title, filepath.Base(path))
+		}
+	}
+}
+
+// --- reconcile ---------------------------------------------------------------
+
+// A .md entry that cannot be read (a dangling symlink here) is not a memory:
+// Discover skips it, so it is not index drift either. It used to count as
+// unindexed, and reconcile then failed on it with the dangling bullets already
+// removed, the other files never indexed, and 0, 0 reported. Every pull hit that
+// again, and the drift it reported could not be fixed from engram.
+func TestReconcileSkipsAFileItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"a.md":    "---\nname: a\ndescription: about a\n---\n# A\n",
+		"z.md":    "---\nname: z\ndescription: about z\n---\n# Z\n",
+		IndexFile: "# Memory index\n\n- [Gone](gone.md) — its file was deleted\n",
+	})
+	if err := os.Symlink(filepath.Join(dir, "nowhere.md"), filepath.Join(dir, "c.md")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+
+	un, dang, err := IndexDrift(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(un, ",") != "a.md,z.md" || strings.Join(dang, ",") != "gone.md" {
+		t.Errorf("drift: unindexed=%v dangling=%v, want [a.md z.md] and [gone.md]", un, dang)
+	}
+
+	added, removed, err := ReconcileIndex(dir)
+	if err != nil {
+		t.Fatalf("ReconcileIndex: %v", err)
+	}
+	if added != 2 || removed != 1 {
+		t.Errorf("reconcile added %d, removed %d; want 2, 1", added, removed)
+	}
+	got := indexText(t, dir)
+	for _, want := range []string{"](a.md)", "](z.md)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("index lacks %s:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "gone.md") || strings.Contains(got, "c.md") {
+		t.Errorf("index kept a dead line or indexed the unreadable file:\n%s", got)
+	}
+	if un, dang, _ := IndexDrift(dir); len(un)+len(dang) != 0 {
+		t.Errorf("drift after reconcile: unindexed=%v dangling=%v", un, dang)
+	}
+}
+
+// A bullet for an entry that is on disk but unreadable is left alone: the name
+// is taken, so the line is not dangling.
+func TestReconcileKeepsTheBulletOfAnUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	index := "# Memory index\n\n- [C](c.md) — kept\n"
+	writeFiles(t, dir, map[string]string{IndexFile: index})
+	if err := os.Symlink(filepath.Join(dir, "nowhere.md"), filepath.Join(dir, "c.md")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	if added, removed, err := ReconcileIndex(dir); err != nil || added+removed != 0 {
+		t.Errorf("reconcile = %d, %d, %v; want nothing to do", added, removed, err)
+	}
+	if got := indexText(t, dir); got != index {
+		t.Errorf("reconcile rewrote the index:\n%s", got)
+	}
+}
+
+// A description that spans lines (a YAML block scalar) is one bullet, not a
+// bullet and a stray line under it.
+func TestIndexLineIsOneLine(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"b.md": "---\nname: b\ndescription: |\n  first line\n  second line\n---\n# B\n",
+	})
+	if err := UpsertIndex(dir, "b.md"); err != nil {
+		t.Fatal(err)
+	}
+	want := "# Memory index\n\n- [B](b.md) — first line second line\n"
+	if got := indexText(t, dir); got != want {
+		t.Errorf("index = %q, want %q", got, want)
+	}
+	// And it reads back as b.md's bullet, so a second upsert replaces it.
+	if err := UpsertIndex(dir, "b.md"); err != nil {
+		t.Fatal(err)
+	}
+	if got := indexText(t, dir); got != want {
+		t.Errorf("after a second upsert: %q, want %q", got, want)
+	}
+}
+
+// Removing a bullet that is not there writes nothing: the index keeps its
+// bytes and its mtime, and a read-only index is not an error.
+func TestRemoveIndexWithNothingToRemoveWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	index := "# Memory index\n\n- [A](a.md) — hook\n\n\n" // trailing blank lines a rewrite would trim
+	writeFiles(t, dir, map[string]string{IndexFile: index})
+	path := filepath.Join(dir, IndexFile)
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0o644)
+	if err := RemoveIndex(dir, "never-indexed.md"); err != nil {
+		t.Errorf("RemoveIndex of an unindexed file: %v", err)
+	}
+	if got := indexText(t, dir); got != index {
+		t.Errorf("the index was rewritten: %q", got)
+	}
+}
+
+// Upserting a bullet that is already exactly right writes nothing either.
+func TestUpsertIndexWithNothingToChangeWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	index := "# Memory index\n\n- [A](a.md) — about a\n\n\n"
+	writeFiles(t, dir, map[string]string{
+		"a.md":    "---\nname: a\ndescription: about a\n---\n# A\n",
+		IndexFile: index,
+	})
+	path := filepath.Join(dir, IndexFile)
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0o644)
+	if err := UpsertIndex(dir, "a.md"); err != nil {
+		t.Errorf("UpsertIndex with the bullet already current: %v", err)
+	}
+	if got := indexText(t, dir); got != index {
+		t.Errorf("the index was rewritten: %q", got)
 	}
 }

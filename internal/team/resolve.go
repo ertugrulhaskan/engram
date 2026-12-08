@@ -81,13 +81,15 @@ func BeginConflictResolve(memPath string) (ResolveSession, error) {
 	if !ok {
 		return rs, errors.New("no team-store copy to resolve against")
 	}
+	// A refusal names the copy it is about: yours can be fixed in an editor,
+	// the team's by whoever shares it, and the bare error read the same for both.
 	yours, err := memory.ShareContent(string(localRaw))
 	if err != nil {
-		return rs, err
+		return rs, fmt.Errorf("your copy: %w", err)
 	}
 	theirs, err := memory.ShareContent(storeRaw)
 	if err != nil {
-		return rs, err
+		return rs, fmt.Errorf("the team copy: %w", err)
 	}
 	f, err := os.CreateTemp("", "engram-resolve-*.md")
 	if err != nil {

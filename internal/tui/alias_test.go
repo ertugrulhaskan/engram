@@ -637,6 +637,9 @@ func TestBareAliasNamesADroppedEntry(t *testing.T) {
 // >alias could report "entries were ignored" about an entry that was just
 // removed or replaced.
 func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
+	// Its own config dir: this test seeds the file with config.Save, which
+	// replaces every setting. Without the redirect it did that to the real one.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := ready(t)
 	memDir := remoteless(t, &m)
 	// Seeded the way a hand edit would: a space is not a valid alias, so

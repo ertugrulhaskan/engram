@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
@@ -413,23 +413,23 @@ func (m Model) palLine(c palItem, cw int, panelBg, selBg string) string {
 		return lipgloss.NewStyle().Background(lipgloss.Color(bg)).Render(spaces(n))
 	}
 
-	sw := runewidth.StringWidth(c.glyph)
+	sw := ansi.StringWidth(c.glyph)
 	label := clip(c.label, cw-sw-4)
-	lw := runewidth.StringWidth(label)
+	lw := ansi.StringWidth(label)
 	// Sanitized unconditionally, not only on the branch that clips. clip is
 	// where sanitizeLine lives, so a sub short enough to fit reached
 	// lipgloss.Render raw — and a Jump-to row's sub is a project name read off
 	// disk, which engram does not own. One of style.go's three chokepoints had
 	// a bypass exactly the width of "it fits".
 	desc := sanitizeLine(c.sub)
-	if maxD := cw - sw - lw - 5; runewidth.StringWidth(desc) > maxD {
+	if maxD := cw - sw - lw - 5; ansi.StringWidth(desc) > maxD {
 		if maxD < 4 {
 			desc = ""
 		} else {
 			desc = clip(desc, maxD)
 		}
 	}
-	gap := cw - 3 - sw - lw - runewidth.StringWidth(desc) - 1
+	gap := cw - 3 - sw - lw - ansi.StringWidth(desc) - 1
 	line := fill(1) + st(gcol).Bold(true).Render(c.glyph) + fill(1) +
 		st(pri).Bold(selBg != "").Render(label) + fill(gap) + st(subc).Render(desc) + fill(1)
 	return padBG(line, cw, bg)

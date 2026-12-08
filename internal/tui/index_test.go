@@ -294,3 +294,36 @@ func TestReconcileDoesNotClaimSyncWhenCheckFailed(t *testing.T) {
 		t.Errorf("R did not report the failed check:\n%s", out)
 	}
 }
+
+// A rebuild that fails still asks for a fresh drift check, as a finished one
+// does: one that stopped partway has rewritten MEMORY.md, and the banner went
+// on counting the lines it had already fixed. The failure is named.
+func TestFailedRebuildForgetsTheDriftItCounted(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes a read-only file anyway")
+	}
+	dir, mem := driftedProject(t, "acme")
+	index := filepath.Join(dir, "MEMORY.md")
+	if err := os.Chmod(index, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(index, 0o644) })
+
+	var m tea.Model = New([]memory.Memory{mem}, nil, nil, config.Config{})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
+	if m.(Model).driftDir != dir {
+		t.Fatalf("driftDir = %q before the rebuild, want %q", m.(Model).driftDir, dir)
+	}
+	m, _ = m.Update(textKey("R"))
+	m, cmd := m.Update(textKey("y"))
+	got := m.(Model)
+	if !strings.Contains(got.status, "index rebuild failed") {
+		t.Errorf("status = %q, want the failure named", got.status)
+	}
+	if got.driftDir != "" {
+		t.Errorf("driftDir = %q after a failed rebuild, want it cleared for a fresh check", got.driftDir)
+	}
+	if cmd == nil {
+		t.Error("a failed rebuild asked for no reload")
+	}
+}

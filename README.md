@@ -110,7 +110,7 @@ The list reloads automatically when memory files change on disk.
 | `P` / `p` / `r` | promote / pull / resolve — the status bar offers the one that fits the selected row's sync state. `P` promotes every marked memory as one commit when marks are set |
 | `@`        | pick an assistant to hand the selected project to (opens the palette's `@` list) |
 | `ctrl+p` / `ctrl+k` | open the command palette (see below) |
-| `?`        | help — a keybinding cheat-sheet overlay (any key closes) |
+| `?`        | help — a keybinding cheat-sheet overlay (any key closes; on a short terminal `↑` `↓` scroll it) |
 | `q` / `ctrl+c` | quit                                |
 
 `n`, `d`, and `e` keep the project's `MEMORY.md` index in sync, so Claude Code

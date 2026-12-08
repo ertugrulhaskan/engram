@@ -71,12 +71,18 @@ func PromoteBatch(items []PromoteItem) (pushed bool, err error) {
 	// One identity lookup for the whole batch: every copy is promoted by the same
 	// person in the same act, and it saves a git shell-out per memory.
 	owner, _ := runGitCapture(dir, "config", "user.email") // best-effort
-	store := storeIndexByID(dir)                           // one walk for the whole batch's overwrite guard
+	// One walk for the whole batch: every store copy's content by id, for the
+	// overwrite guard, and its path, for the copy a rename leaves behind.
+	store, storePaths := map[string][]string{}, map[string][]string{}
+	walkStore(dir, func(path, raw, id string) {
+		store[id] = append(store[id], raw)
+		storePaths[id] = append(storePaths[id], path)
+	})
 
 	prepared := make([]preparedPromotion, 0, len(items))
 	claimed := make(map[string]string, len(items)) // folded store path -> the memory taking it
 	for _, it := range items {
-		p, err := preparePromotion(dir, it, owner, store)
+		p, err := preparePromotion(dir, it, owner, store, storePaths)
 		if err != nil {
 			return false, err
 		}
@@ -122,6 +128,28 @@ func PromoteBatch(items []PromoteItem) (pushed bool, err error) {
 		}
 		if _, err := runGitCapture(dir, "add", "--", p.rel); err != nil {
 			return fail(fmt.Errorf("staging team copy: %v", err))
+		}
+		// A renamed memory moves in the store too, in this same commit.
+		for _, staleRel := range renamedFrom(dir, p, owner, storePaths[p.id], store[p.id]) {
+			// Only a file git tracks is the team's copy. One dropped into the
+			// clone by hand is in no commit: removing it could not be undone,
+			// and with nothing to stage the promote failed after it was gone.
+			// A git that cannot answer is a failure, not "untracked": skipping
+			// the cleanup quietly would leave the two copies this prevents.
+			tracked, err := runGitCapture(dir, "ls-files", "--", staleRel)
+			if err != nil {
+				return fail(fmt.Errorf("checking the team copy under its old name: %v", err))
+			}
+			if tracked == "" {
+				continue
+			}
+			touched = append(touched, staleRel)
+			if err := os.Remove(filepath.Join(dir, staleRel)); err != nil {
+				return fail(fmt.Errorf("removing the team copy under its old name: %v", err))
+			}
+			if _, err := runGitCapture(dir, "add", "-A", "--", staleRel); err != nil {
+				return fail(fmt.Errorf("staging the rename: %v", err))
+			}
 		}
 		// Re-promoting a previously-withdrawn id clears its tombstone, so a teammate's
 		// pull won't delete the re-shared copy.
@@ -171,13 +199,16 @@ type preparedPromotion struct {
 	rel     string      // its path inside the store, relative to the clone root
 	dest    string      // that same path, absolute
 	id      string      // the memory's engram id (freshly minted when it had none)
+	synced  string      // the anchor the local file carried before this promote, "" for none
+	digest  string      // the digest of the content being promoted (the new anchor)
 	stamped string      // the content both copies receive
 }
 
 // preparePromotion resolves one item's destination and computes its stamped
 // content. It writes nothing — every refusal here costs the caller no cleanup.
-// store is storeIndexByID of the clone, for the overwrite guard.
-func preparePromotion(dir string, it PromoteItem, owner string, store map[string][]string) (preparedPromotion, error) {
+// store is every store copy's content by id, for the overwrite guard, and
+// storePaths the path of each, in the same order, for copiedFrom.
+func preparePromotion(dir string, it PromoteItem, owner string, store, storePaths map[string][]string) (preparedPromotion, error) {
 	var p preparedPromotion
 
 	rel, err := placementPath(it.Placement, filepath.Base(it.Path))
@@ -202,6 +233,12 @@ func preparePromotion(dir string, it PromoteItem, owner string, store map[string
 		return p, fmt.Errorf("reading engram frontmatter: %v", err)
 	}
 	id := existing.ID
+	if id != "" && copiedFrom(it.Path, id, dest, storePaths[id]) {
+		// A copy of a shared memory is a memory of its own: shared under the
+		// copied id, the store held two files claiming one memory. Its sync
+		// anchor was the original's, so it goes with the id.
+		id, existing.SyncedHash = "", ""
+	}
 	if id == "" {
 		if id, err = memory.NewID(); err != nil {
 			return p, err
@@ -256,7 +293,137 @@ func preparePromotion(dir string, it PromoteItem, owner string, store map[string
 	if fi, err := os.Stat(it.Path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	return preparedPromotion{orig: raw, mode: mode, memPath: it.Path, rel: rel, dest: dest, id: id, stamped: stamped}, nil
+	return preparedPromotion{orig: raw, mode: mode, memPath: it.Path, rel: rel, dest: dest, id: id,
+		synced: existing.SyncedHash, digest: digest, stamped: stamped}, nil
+}
+
+// renamedFrom lists the store copies of p's memory that sit in the folder p was
+// just written to under another name: what a local rename leaves behind, as
+// store-relative paths. copies is every store path carrying p's id and raws the
+// content at each, both read before this batch wrote anything; owner is the
+// promoter's git email.
+//
+// Left in place, the old-named copy stays at the content it had at the rename
+// while the new one moves on. The store then holds two versions of one id, and
+// relationOf reads that as the team having changed it: two edits later every
+// promote of the memory is refused as diverged, and a teammate's pull keeps
+// tracking the stale file.
+//
+// Only the same folder counts. A copy of the id under another scope (global/
+// and projects/<key>/) is a second placement the user made, which pull and the
+// badges already tell apart; removing that would be a withdrawal nobody asked
+// for. The file just written is told apart with os.SameFile, not by name, so a
+// rename that only changes case is one file where the filesystem says it is.
+//
+// And only a name that is gone locally counts. A rename leaves no file under
+// the old name; `cp a.md b.md` leaves both, each carrying the one id. The store
+// copy of a.md is then a memory the user still has and still sees as shared,
+// not a leftover, and promoting b.md must not delete it.
+//
+// And only a copy this promote can account for (accountedFor). The overwrite
+// guard does not cover it: relationOf answers "synced" as soon as the local
+// content equals ANY store copy, so in a store that already holds both names it
+// lets a promote through while the old-named copy carries a teammate's edit.
+func renamedFrom(dir string, p preparedPromotion, owner string, copies, raws []string) []string {
+	written, err := os.Stat(p.dest)
+	if err != nil {
+		return nil
+	}
+	local, err := os.Stat(p.memPath)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for i, path := range copies {
+		if filepath.Dir(path) != filepath.Dir(p.dest) {
+			continue
+		}
+		if i >= len(raws) || !accountedFor(raws[i], p, owner) {
+			continue
+		}
+		fi, err := os.Stat(path)
+		if err != nil || os.SameFile(fi, written) {
+			continue
+		}
+		// Still there under the old name, as a file of its own: a copy. (The
+		// same file under another case is the renamed memory itself.)
+		sibling := filepath.Join(filepath.Dir(p.memPath), filepath.Base(path))
+		if sfi, err := os.Lstat(sibling); err == nil {
+			if sfi.Mode()&os.ModeSymlink != 0 || !os.SameFile(sfi, local) {
+				continue
+			}
+		}
+		if rel, err := filepath.Rel(dir, path); err == nil {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// copiedFrom reports whether the local memory at memPath is a copy of another
+// shared one (`cp a.md b.md`, which carries a.md's engram id along) rather than
+// that memory itself. It is when the store holds the id in dest's folder under
+// another name and not under dest's, and that other name is still a memory of
+// its own beside memPath, with the same id. The memory the store already knows
+// by name keeps the id; the copy gets a new one.
+//
+// Kept as narrow as renamedFrom's own test for a copy, which it mirrors: an old
+// name that is gone locally is a rename, and promoting it moves the store copy.
+// A copy of the id under the other scope (global/ and projects/<key>/) is a
+// second placement, not a duplicate. And where the store already holds the id
+// under dest's name too, the file was shared under that id before this
+// release; a new id would only be refused as a different memory at that path.
+func copiedFrom(memPath, id, dest string, paths []string) bool {
+	local, err := os.Stat(memPath)
+	if err != nil {
+		return false
+	}
+	folder := filepath.Dir(dest)
+	other := false
+	for _, path := range paths {
+		if filepath.Dir(path) != folder {
+			continue
+		}
+		if strings.EqualFold(filepath.Base(path), filepath.Base(dest)) {
+			return false
+		}
+		sibling := filepath.Join(filepath.Dir(memPath), filepath.Base(path))
+		sfi, err := os.Lstat(sibling)
+		if err != nil || sfi.Mode()&os.ModeSymlink != 0 || os.SameFile(sfi, local) {
+			continue
+		}
+		raw, err := os.ReadFile(sibling)
+		if err != nil {
+			continue
+		}
+		if meta, ok, _ := memory.ReadEngram(string(raw)); ok && meta.ID == id {
+			other = true
+		}
+	}
+	return other
+}
+
+// accountedFor reports whether removing a store copy of p's memory loses nothing
+// somebody else wrote. It holds when the copy's content is content this memory
+// had: what is being promoted, or what the local file was last synced to.
+//
+// It also holds for the leftover of an older rename, which is at neither: a
+// copy that is still exactly what this same person's promote wrote. Promote
+// stamps two things on every copy it writes, the promoter's email and the
+// digest of the content, so that means the owner is the promoter and the
+// stamped digest still matches the text. The owner alone is not enough. A
+// teammate who edits the store with plain git changes the text and leaves the
+// owner as it was, and their edit would read as the promoter's own.
+func accountedFor(raw string, p preparedPromotion, owner string) bool {
+	d, err := memory.ContentDigest(raw)
+	if err != nil {
+		return false
+	}
+	if d == p.digest || (p.synced != "" && d == p.synced) {
+		return true
+	}
+	meta, ok, _ := memory.ReadEngram(raw)
+	return ok && owner != "" && meta.Owner == owner && meta.SyncedHash == d
 }
 
 // promoteMessage names the commit. A single promote keeps its filename, which is

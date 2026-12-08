@@ -63,8 +63,13 @@ This list exists because docs drift silently otherwise.
 ## Code rules (detail in CONTRIBUTING.md)
 
 - **Layering:** every package outside `internal/tui` contains no UI — `memory`, `plan`,
-  `config`, `team`, `secrets`, `source`; `internal/tui` contains no file/IO logic. Don't
-  cross the line.
+  `config`, `team`, `secrets`, `source`, `testenv`; `internal/tui` contains no file/IO
+  logic. Don't cross the line.
+- **A test package that can reach the config starts from `testenv.Run`** in its
+  `TestMain` (`main`, `tui`, `team` and `config` do). It points `XDG_CONFIG_HOME` at
+  an empty read-only directory, so a test that writes settings must set its own
+  `t.Setenv("XDG_CONFIG_HOME", t.TempDir())` first. Without it, `go test ./...` once
+  replaced the developer's real `~/.config/engram/config.json` with a fixture.
 - **Never modify a user's memory files** except on an explicit user action
   (edit/create/delete/promote/withdraw). Only ever *add* frontmatter keys engram owns;
   never rewrite Claude's fields.

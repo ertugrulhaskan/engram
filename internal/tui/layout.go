@@ -36,7 +36,7 @@ func (m *Model) resize(w, h int) {
 	}
 	m.search.SetWidth(max(m.listW-4, 1))
 	m.palette.SetWidth(palInputWidth(m.boxWidth()))
-	m.input.SetWidth(m.previewW)
+	m.sizeNewInput()
 	m.previewCache = nil // width changed — rendered bodies must re-wrap
 
 	vpH := m.panesH - 3 // preview header is 3 lines (title, meta, blank); syncPreview subtracts the sync strip band when shown

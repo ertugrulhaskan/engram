@@ -121,7 +121,15 @@ func (m Model) overlay(frame, box string, top bool) string {
 	x := (m.width - bw) / 2
 	y := 2
 	if !top {
-		y = (lipgloss.Height(frame) - bh) / 2
+		// Centered in the rows that reach the screen. On a very short terminal
+		// the frame is taller than that until View trims it (see frameRows),
+		// and centering on the untrimmed frame put a dialog's last rows in the
+		// part that is cut.
+		rows := lipgloss.Height(frame)
+		if n := m.frameRows(); m.height > 0 && n < rows {
+			rows = n
+		}
+		y = (rows - bh) / 2
 	}
 	if y < 1 {
 		y = 1

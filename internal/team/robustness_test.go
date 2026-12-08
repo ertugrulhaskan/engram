@@ -357,25 +357,31 @@ func TestWithdrawOfflineCanBeRetried(t *testing.T) {
 	}
 }
 
-// A3: one id under two store paths (a rename then re-promote, or a re-promote
-// to another placement — both supported, see storeIndexByID). Withdraw must
-// remove every copy; before the fix it removed one and reported success.
+// A3: one id under two store paths. A re-promote to another placement makes
+// that (see storeIndexByID), and so did a rename then re-promote until promote
+// started removing the old-named copy; a store written before that, or by a
+// teammate on an older engram, still holds the pair. Withdraw must remove every
+// copy; before the fix it removed one and reported success.
 func TestWithdrawRemovesEveryCopy(t *testing.T) {
 	cases := []struct {
 		name   string
-		second func(t *testing.T, mine string) (string, string) // returns (path to withdraw, second store rel)
+		second func(t *testing.T, root, bare, mine string) (string, string) // returns (path to withdraw, second store rel)
 	}{
-		{"renamed then re-promoted", func(t *testing.T, mine string) (string, string) {
+		{"renamed, with the old-named copy left in the store", func(t *testing.T, root, bare, mine string) (string, string) {
 			renamed := filepath.Join(filepath.Dir(mine), "mine-renamed.md")
 			if err := os.Rename(mine, renamed); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Promote(renamed, "github.com/acme/app"); err != nil {
+			// What an older engram's re-promote left: the same memory under
+			// both names in one folder.
+			second := "projects/github.com/acme/app/mine-renamed.md"
+			matePush(t, mateClone(t, root, bare), second, string(must(os.ReadFile(renamed))))
+			if _, err := PullPlan(nil); err != nil { // the store clone now holds both
 				t.Fatal(err)
 			}
-			return renamed, "projects/github.com/acme/app/mine-renamed.md"
+			return renamed, second
 		}},
-		{"re-promoted to global", func(t *testing.T, mine string) (string, string) {
+		{"re-promoted to global", func(t *testing.T, _, _, mine string) (string, string) {
 			if _, err := Promote(mine, "global"); err != nil {
 				t.Fatal(err)
 			}
@@ -390,7 +396,7 @@ func TestWithdrawRemovesEveryCopy(t *testing.T) {
 				t.Fatal(err)
 			}
 			first := "projects/github.com/acme/app/mine.md"
-			path, second := tc.second(t, mine)
+			path, second := tc.second(t, root, bare, mine)
 			if !remoteHas(t, root, bare, first) || !remoteHas(t, root, bare, second) {
 				t.Fatal("precondition: both copies should be on the remote")
 			}

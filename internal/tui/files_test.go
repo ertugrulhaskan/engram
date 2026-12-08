@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
 
 	"github.com/ertugrulhaskan/engram/internal/config"
 	"github.com/ertugrulhaskan/engram/internal/memory"
@@ -95,7 +94,7 @@ func TestDocBadgesNameTheProvider(t *testing.T) {
 	// anything longer, so a too-long provider name would be silently truncated.
 	// Measured the way the renderer measures — display cells, not bytes.
 	for _, it := range items {
-		if w := runewidth.StringWidth(it.Badge); w > badgeWidth {
+		if w := ansi.StringWidth(it.Badge); w > badgeWidth {
 			t.Errorf("badge %q is %d cells, over the %d-cell cap — it will be clipped", it.Badge, w, badgeWidth)
 		}
 	}
@@ -161,5 +160,33 @@ func TestFilesPreviewShowsRuleScope(t *testing.T) {
 	frame := ansi.Strip(tm.(Model).View().Content)
 	if !strings.Contains(frame, "applies to src/**/*.ts") {
 		t.Errorf("preview does not show the rule's scoping note:\n%s", frame)
+	}
+}
+
+// A /files row is titled by its filename, so the file's own first heading is
+// not a duplicate of anything on screen. The preview dropped it anyway, as it
+// does for a memory (whose title IS that heading), and a CLAUDE.md that opens
+// with "# Acme Billing Service" showed its name nowhere.
+func TestFilesPreviewKeepsTheFilesOwnHeading(t *testing.T) {
+	m := toSource(t, "/files")
+	it, ok := m.selected()
+	if !ok || it.Title != "CLAUDE.md" {
+		t.Fatalf("expected the global CLAUDE.md selected, got %+v (ok=%v)", it, ok)
+	}
+	m.syncPreview()
+	if got := ansi.Strip(m.viewport.View()); !strings.Contains(got, "global rules") {
+		t.Errorf("the /files preview dropped the file's first heading:\n%q", got)
+	}
+
+	// A memory's first heading is its title, shown in the header above the
+	// body, so there it still goes.
+	mm := ready(t)
+	mit, ok := mm.selected()
+	if !ok || mit.Kind != "memory" {
+		t.Fatalf("expected a memory selected, got %+v (ok=%v)", mit, ok)
+	}
+	mm.syncPreview()
+	if got := ansi.Strip(mm.viewport.View()); strings.Contains(got, "# "+mit.Title) || strings.HasPrefix(strings.TrimSpace(got), mit.Title) {
+		t.Errorf("the memory preview repeats its title as the first line:\n%q", got)
 	}
 }

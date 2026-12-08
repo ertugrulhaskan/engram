@@ -91,6 +91,13 @@ func (m Model) applyBatchScanResult(msg batchScanFinishedMsg) (tea.Model, tea.Cm
 			m.promoteBatchCmd(all, 0, len(msg.flagged)),
 		)
 	}
+	if m.mode != modeNormal {
+		// Another view opened while the scan ran. The walk below would take the
+		// screen from it, so nothing is asked and nothing is promoted. The batch
+		// is disarmed like a cancelled one; the marks stay for the next P.
+		m.batchItems = nil
+		return m, m.setDanger(batchSecretSummary(msg.flagged) + scanHeld)
+	}
 	// block / block-strict — ask about each flagged memory in turn.
 	m.scanAccepted = msg.clean
 	m.scanFlagged = msg.flagged
@@ -162,13 +169,20 @@ func (m Model) applyScanResult(msg scanFinishedMsg) (tea.Model, tea.Cmd) {
 		return m, m.setDanger("secret scan failed: " + msg.err.Error())
 	}
 	if len(msg.findings) == 0 {
-		return m, m.promoteCmd(msg.path, msg.placement, false)
+		return m, m.promoteCmd(msg.path, msg.placement, false, "")
 	}
 	if m.scanAction == "warn" {
+		found := secretSummary(msg.findings)
 		return m, tea.Batch(
-			m.setDanger(secretSummary(msg.findings)+" — promoting anyway"),
-			m.promoteCmd(msg.path, msg.placement, false),
+			m.setDanger(found+" — promoting anyway"),
+			m.promoteCmd(msg.path, msg.placement, false, found),
 		)
+	}
+	if m.mode != modeNormal {
+		// Another view opened while the scan ran (a new memory's title, the
+		// palette). The dialog below would replace it and its keys would land
+		// on the wrong question, so nothing is asked and nothing is promoted.
+		return m, m.setDanger(secretSummary(msg.findings) + scanHeld)
 	}
 	// block / block-strict — hold the scanned path/placement for the user's call.
 	m.secretFindings = msg.findings
@@ -220,10 +234,14 @@ func (m Model) updateSecretWarn(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeNormal
 		path, placement := m.secretPath, m.secretPlacement
 		m.secretFindings = nil
-		return m, m.promoteCmd(path, placement, true)
+		return m, m.promoteCmd(path, placement, true, "")
 	}
 	return m, nil
 }
+
+// scanHeld ends the status line for a flagged promote that was not asked about
+// because another view was open when its scan came back.
+const scanHeld = " — not promoted; press P again"
 
 // secretSummary is the one-line footer form used by the warn policy.
 func secretSummary(fs []secrets.Finding) string {

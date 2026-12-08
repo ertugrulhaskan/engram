@@ -13,7 +13,27 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
 
+// Update is the Bubble Tea entry point: it applies one message to the model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	hidden := m.statusHidden()
+	next, cmd := m.update(msg)
+	after, ok := next.(Model)
+	if !ok || !hidden || after.statusHidden() || !after.statusHeld {
+		return next, cmd
+	}
+	// The palette or the filter just closed over a status that arrived while it
+	// was open. It is on screen from now, so its time starts now. A status the
+	// closing action set itself is newer and has replaced it, timer and all.
+	after.statusHeld = false
+	if after.status == "" {
+		return after, cmd
+	}
+	return after, tea.Batch(cmd, after.statusTimer())
+}
+
+// update handles one message. Update wraps it for the one thing that depends
+// on the model before and after: releasing a held status.
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -165,9 +185,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// flagged memory and then failed to push is the most partial
 			// outcome there is; without them it read as the cleanest.
 			return m, tea.Batch(m.setDanger(promoteNoun(msg)+" locally; push failed — check your git remote/creds"+
-				overrodeSuffix(msg.overrode)+skippedSuffix(msg.skipped)), reloadCmd())
+				overrodeSuffix(msg.overrode)+skippedSuffix(msg.skipped)+flaggedSuffix(msg.flagged)), reloadCmd())
 		case msg.override:
 			return m, tea.Batch(m.setStatus("promoted with an override — pushed"), reloadCmd())
+		case msg.flagged != "":
+			// Danger, like the warning it replaces: a flagged memory is now in
+			// the shared store, which is not the neutral outcome.
+			return m, tea.Batch(m.setDanger(promoteNoun(msg)+" to the team store · pushed"+
+				flaggedSuffix(msg.flagged)), reloadCmd())
 		default:
 			return m, tea.Batch(m.setStatus(promoteNoun(msg)+" to the team store · pushed"+
 				overrodeSuffix(msg.overrode)+skippedSuffix(msg.skipped)), reloadCmd())
@@ -226,8 +251,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case reloadMsg:
 		if msg.err != nil {
+			// One more try, then wait for a change. The first failure sets a
+			// baseline no poll reports, so the next poll that can read the disk
+			// reloads: a read that failed in passing is not left stale. A second
+			// failure in a row adopts the signature it ran for, so the poll stops
+			// there. Left on the old baseline, every tick saw a change, reloaded,
+			// failed and put this line back, every two seconds for as long as
+			// the cause lasted.
+			switch {
+			case !m.reloadFailed:
+				m.fsSig = reloadRetrySig
+			case msg.sig != "":
+				m.fsSig = msg.sig
+			}
+			m.reloadFailed = true
 			return m, m.setDanger("reload failed: " + msg.err.Error())
 		}
+		m.reloadFailed = false
 		// Capture the selection before rebuilding (rebuildRows re-clamps the
 		// cursor by index), then restore it by path so a background reload
 		// doesn't make the selection jump.
@@ -236,7 +276,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prevPath = mm.Path
 		}
 		m.memories = msg.mems
-		m.plans = msg.plans
+		if msg.plansErr == nil {
+			m.plans = msg.plans // on an error keep the plans already shown
+		}
 		m.docs = msg.docs
 		m.syncStates = msg.sync
 		m.storeURL = msg.store
@@ -256,6 +298,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = modeNormal
 			m.batchItems = nil
 			markCmd = m.setCancel("marked memories changed on disk — batch cancelled")
+		}
+		// Once per failure, not on every reload: a reload follows every
+		// promote, delete, edit and pull, so the warning replaced each of their
+		// results while the plans stayed unreadable. A clean read re-arms it.
+		switch {
+		case msg.plansErr == nil:
+			m.plansWarned = false
+		case !m.plansWarned && markCmd == nil:
+			markCmd = m.setDanger("plans not reloaded: " + msg.plansErr.Error())
+			m.plansWarned = true
 		}
 		m.previewCache = nil
 		m.driftDir = "" // index may have changed — recompute on next syncPreview
@@ -278,6 +330,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return withStoreTimeFetch(m, markCmd)
+
+	case startupWarningMsg:
+		// No timer: it stays on the first screen until the first key, which
+		// clears any status (updateNormal), so it is not gone before it is read.
+		m.setDanger(msg.text)
+		return m, nil
 
 	case clearStatusMsg:
 		if msg.seq == m.statusSeq {
@@ -434,14 +492,14 @@ func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.groupBy = groupProject
 		}
-		m.rebuildRows()
+		m.rebuildRowsKeepingSelection()
 		return m, nil
 	case "t":
 		if m.srcKind != srcMemories {
 			return m, nil
 		}
 		m.typeIdx = (m.typeIdx + 1) % len(typeCycle)
-		m.rebuildRows()
+		m.rebuildRowsKeepingSelection()
 		return m, nil
 	case "/":
 		m.mode = modeFilter
@@ -531,11 +589,7 @@ func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.mode = modeNew
 		m.input.SetValue("")
-		// boxWidth minus: 2 indent + 2 prompt ("› ") + 1 cursor cell, so the input
-		// line fills the dialog without overflowing the border.
-		if w := m.boxWidth() - 5; w > 8 {
-			m.input.SetWidth(w)
-		}
+		m.sizeNewInput()
 		return m, m.input.Focus()
 	case "d":
 		if !m.caps().Delete {
@@ -566,6 +620,7 @@ func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.openPalette("@")
 	case "?":
 		m.mode = modeHelp
+		m.helpTop = 0
 		return m, nil
 	case "R":
 		// Rebuild the current project's MEMORY.md index — behind a confirm that
@@ -656,11 +711,41 @@ func (m Model) editNew(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// updateHelp dismisses the help overlay on any key (it's a transient cheat-sheet),
-// except ctrl+c which still quits the app.
+// updateHelp drives the ? overlay. Any key closes it (it is a transient
+// cheat-sheet), and ctrl+c still quits the app. The one exception is a frame too
+// short for the whole key list: there the movement keys scroll the list, since
+// nothing else could bring its last rows on screen.
 func (m Model) updateHelp(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+	if maxTop := m.helpMaxTop(); maxTop > 0 {
+		step := 0
+		switch msg.String() {
+		case "up", "k":
+			step = -1
+		case "down", "j":
+			step = 1
+		case "pgup":
+			step = -m.helpBodyRows()
+		case "pgdown":
+			step = m.helpBodyRows()
+		case "home":
+			step = -helpBodyLen()
+		case "end":
+			step = helpBodyLen()
+		}
+		if step != 0 {
+			// From where the list is drawn, not from a top a resize left
+			// past the end: otherwise the first presses would do nothing.
+			dir := 1
+			if step < 0 {
+				dir = -1
+			}
+			top := min(max(m.helpShownTop()+step, 0), m.helpEndTop())
+			m.helpTop = helpOffSeparator(top, dir)
+			return m, nil
+		}
 	}
 	m.mode = modeNormal
 	return m, nil

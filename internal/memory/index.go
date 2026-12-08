@@ -22,11 +22,19 @@ func indexLineFor(memDir, file string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	line := fmt.Sprintf("- [%s](%s)", m.Title, file)
-	if m.Description != "" {
-		line += " — " + m.Description
+	line := fmt.Sprintf("- [%s](%s)", oneLine(m.Title), file)
+	if hook := oneLine(m.Description); hook != "" {
+		line += " — " + hook
 	}
 	return line, nil
+}
+
+// oneLine folds every run of whitespace into one space. A bullet is one line:
+// a description written as a YAML block scalar keeps its newlines, and copied
+// as it was it put the second line under the bullet as stray text, which no
+// later upsert recognized or removed.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // lineFile returns the memory file a MEMORY.md bullet line names, or "" when
@@ -63,6 +71,9 @@ func UpsertIndex(memDir, file string) error {
 		if f := lineFile(ln); f != "" {
 			lastBullet = i
 			if f == file {
+				if lines[i] == newLine {
+					return nil // already current: leave the file, and its mtime, alone
+				}
 				lines[i] = newLine // replace in place
 				return writeLines(path, lines)
 			}
@@ -82,7 +93,9 @@ func UpsertIndex(memDir, file string) error {
 }
 
 // RemoveIndex drops file's bullet from memDir/MEMORY.md, leaving the rest
-// untouched. It's a no-op if the index doesn't exist.
+// untouched. It's a no-op if the index doesn't exist or has no such bullet: it
+// writes only when a line went, so deleting a memory that was never indexed
+// neither fails on a read-only index nor touches its mtime.
 func RemoveIndex(memDir, file string) error {
 	path := filepath.Join(memDir, IndexFile)
 	data, err := os.ReadFile(path)
@@ -100,6 +113,9 @@ func RemoveIndex(memDir, file string) error {
 		}
 		out = append(out, ln)
 	}
+	if len(out) == len(lines) {
+		return nil
+	}
 	return writeLines(path, out)
 }
 
@@ -116,6 +132,11 @@ func RemoveIndexForPath(path string) error {
 // IndexDrift reports the gap between MEMORY.md and the memory files on disk:
 // `unindexed` are files with no bullet, `dangling` are bullets whose file is
 // gone. Both empty means the index is in sync.
+//
+// An entry that cannot be opened (a dangling symlink, a file without read
+// permission) is not unindexed: Discover does not list it as a memory, so
+// there is nothing to write a bullet from. It still holds its name, so a bullet
+// that points at it is not dangling.
 func IndexDrift(memDir string) (unindexed, dangling []string, err error) {
 	indexed := map[string]bool{}
 	if data, e := os.ReadFile(filepath.Join(memDir, IndexFile)); e == nil {
@@ -138,7 +159,7 @@ func IndexDrift(memDir string) (unindexed, dangling []string, err error) {
 			continue
 		}
 		onDisk[f.Name()] = true
-		if !indexed[f.Name()] {
+		if !indexed[f.Name()] && readable(filepath.Join(memDir, f.Name())) {
 			unindexed = append(unindexed, f.Name())
 		}
 	}
@@ -155,7 +176,8 @@ func IndexDrift(memDir string) (unindexed, dangling []string, err error) {
 // ReconcileIndex brings MEMORY.md back in sync with the files: it drops dangling
 // bullets and appends bullets for unindexed files, preserving the header and the
 // existing curated order. It does not rewrite already-correct entries. Returns
-// the counts added and removed.
+// the counts added and removed, which on an error are the lines it had changed
+// before it stopped.
 func ReconcileIndex(memDir string) (added, removed int, err error) {
 	unindexed, dangling, err := IndexDrift(memDir)
 	if err != nil {
@@ -163,15 +185,27 @@ func ReconcileIndex(memDir string) (added, removed int, err error) {
 	}
 	for _, f := range dangling {
 		if err := RemoveIndex(memDir, f); err != nil {
-			return 0, 0, err
+			return added, removed, err
 		}
+		removed++
 	}
 	for _, f := range unindexed {
 		if err := UpsertIndex(memDir, f); err != nil {
-			return 0, 0, err
+			return added, removed, err
 		}
+		added++
 	}
-	return len(unindexed), len(dangling), nil
+	return added, removed, nil
+}
+
+// readable reports whether path can be opened for reading.
+func readable(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
 }
 
 func writeLines(path string, lines []string) error {

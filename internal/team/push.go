@@ -36,6 +36,11 @@ func pushStore(dir string) (bool, error) {
 	}
 	behind, err := runGitCapture(dir, "rev-list", "--count", "HEAD..@{u}")
 	if err != nil {
+		if upstreamUnpublished(dir) {
+			// The branch is set to track one the remote doesn't have yet, so the
+			// remote is reachable, has nothing to rebase onto, and still refused.
+			return false, pushRefused(out)
+		}
 		// No upstream to compare against: a local setup problem, not the server.
 		return false, fmt.Errorf("the team store has no upstream branch to push to — check it with git in %s", dir)
 	}
@@ -84,6 +89,14 @@ func syncStore(dir string) error {
 		if rebaseInProgress(dir) {
 			return finishOrAbortRebase(dir)
 		}
+		// The remote answered but has no such branch: the store's first publish
+		// never landed (init-team's push was refused or had no credentials). There
+		// is nothing to bring in, which is not a failed pull.
+		if upstreamUnpublished(dir) {
+			if _, ferr := runGitCapture(dir, "-c", "protocol.ext.allow=never", "fetch"); ferr == nil && upstreamUnpublished(dir) {
+				return nil
+			}
+		}
 		// Not a rebase stop, yet files are unmerged: the autostash didn't
 		// re-apply cleanly. That is a conflict, not "offline" — callers must stop,
 		// not carry on and commit conflict markers.
@@ -100,11 +113,30 @@ func syncStore(dir string) error {
 }
 
 // flushStore pushes commits the clone holds that its upstream lacks — what a
-// failed push left behind. Best-effort: a failure leaves them for next time.
+// failed push left behind, including a first publish that never landed.
+// Best-effort: a failure leaves them for next time.
 func flushStore(dir string) {
-	if ahead, err := runGitCapture(dir, "rev-list", "--count", "@{u}..HEAD"); err == nil && ahead != "0" {
+	ahead, err := runGitCapture(dir, "rev-list", "--count", "@{u}..HEAD")
+	if (err == nil && ahead != "0") || (err != nil && upstreamUnpublished(dir)) {
 		_, _ = pushStore(dir)
 	}
+}
+
+// upstreamUnpublished reports a store branch that is set to track a remote
+// branch this clone has never seen: the state init-team leaves when its first
+// push fails, where the remote is still empty. A branch with no tracking
+// configured at all is a different problem and reports false, so it is still
+// surfaced instead of being read as "nothing to fetch".
+func upstreamUnpublished(dir string) bool {
+	if _, err := runGitCapture(dir, "rev-parse", "--verify", "--quiet", "@{u}"); err == nil {
+		return false // the upstream branch is known
+	}
+	branch, err := runGitCapture(dir, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil || branch == "" {
+		return false // detached HEAD
+	}
+	merge, err := runGitCapture(dir, "config", "--get", "branch."+branch+".merge")
+	return err == nil && merge != ""
 }
 
 // rebaseOntoUpstream replays the clone's local commits onto its fetched

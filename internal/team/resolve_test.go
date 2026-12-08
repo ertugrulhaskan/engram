@@ -348,3 +348,63 @@ func TestResolveSessionIdenticalIsByteExact(t *testing.T) {
 		t.Errorf("display lines should match after CRLF normalization:\n%q\n%q", rs2.Yours, rs2.Theirs)
 	}
 }
+
+// The conflict editor refuses a memory whose frontmatter it cannot split
+// safely (a "---" line inside a multi-line value). The refusal has to say which
+// copy it is about: yours can be fixed in an editor, the team's has to be fixed
+// by whoever shares it, and the bare message read the same for both.
+func TestBeginConflictResolveNamesTheCopyItCannotSplit(t *testing.T) {
+	// The value goes after engram's block, at the end of the frontmatter. Ahead
+	// of it, the early split hides the block and the file no longer reads as a
+	// team memory at all, so it never gets as far as the editor.
+	const scalar = "description: |-\n  Steps:\n  ---\n  done\n"
+	withScalar := func(t *testing.T, path string) {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		end := strings.Index(text[4:], "\n---\n")
+		if !strings.HasPrefix(text, "---\n") || end < 0 {
+			t.Fatalf("%s has no frontmatter", path)
+		}
+		end += 4 + 1 // past the newline that ends the last frontmatter line
+		if err := os.WriteFile(path, []byte(text[:end]+scalar+text[end:]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		store bool   // put the scalar in the store copy, else in the local one
+		want  string // what the error must name
+	}{
+		"your copy":     {store: false, want: "your copy"},
+		"the team copy": {store: true, want: "the team copy"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, writeMem := batchStore(t)
+			mem := writeMem("note.md", "body")
+			if _, err := Promote(mem, "global"); err != nil {
+				t.Fatalf("Promote: %v", err)
+			}
+			target := mem
+			if tc.store {
+				dir, err := Dir()
+				if err != nil {
+					t.Fatal(err)
+				}
+				target = filepath.Join(dir, "global", "note.md")
+			}
+			withScalar(t, target)
+
+			rs, err := BeginConflictResolve(mem)
+			if err == nil {
+				os.Remove(rs.TmpPath)
+				t.Fatal("the conflict editor was opened on a memory it cannot split")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %q, want it to name %s", err, tc.want)
+			}
+		})
+	}
+}

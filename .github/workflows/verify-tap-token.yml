@@ -4,6 +4,9 @@ name: verify tap token
 # cutting a release — the token's value cannot be read back by anyone, so CI is
 # the only place that can test the credential actually in use.
 #
+# A run waits for the maintainer's approval before it starts, like a release:
+# the token lives in the `release` environment, which has a required reviewer.
+#
 # Worth having because this token rotted silently once: it lost tap access on
 # 2026-07-07 and that only surfaced a month later, when the v0.3.0 release failed
 # with a live release and a stale cask.

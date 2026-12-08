@@ -192,12 +192,27 @@ func ContentDigest(raw string) (string, error) {
 // with engram's own block removed and the frontmatter canonicalized. It is exactly
 // what ContentDigest hashes and what the conflict editor presents, so a resolution
 // saved from it re-digests consistently against the store copy.
-func ShareContent(raw string) (string, error) { return stripEngramBlock(raw) }
+//
+// It applies WriteEngram's boundary check first. A "---" line inside a block
+// scalar ends the line-based split early, and the part before it parses as a
+// valid, shorter mapping: the text handed to the editor then had the scalar's
+// tail as body, and a resolution saved from it wrote that back. The digest does
+// not take the check: it still covers every byte of such a file, and refusing
+// there would turn a memory that syncs today into a permanent conflict.
+func ShareContent(raw string) (string, error) {
+	if fmText, _, has := splitFMVerbatim(raw); has && strings.TrimSpace(fmText) != "" {
+		if err := checkFMBoundary(raw, fmText); err != nil {
+			return "", err
+		}
+	}
+	return stripEngramBlock(raw)
+}
 
 // stripEngramBlock returns raw with the `engram:` frontmatter key removed and the
 // remaining frontmatter re-serialized canonically; the body is preserved verbatim.
 // A file with no frontmatter (or whose frontmatter held only the engram block)
-// collapses to its body. Used only to compute ContentDigest — never written to disk.
+// collapses to its body. It is what ContentDigest hashes and what the conflict
+// editor is given (ShareContent); it is never written to disk as it is.
 func stripEngramBlock(raw string) (string, error) {
 	fmText, body, has := splitFMVerbatim(raw)
 	if !has || strings.TrimSpace(fmText) == "" {

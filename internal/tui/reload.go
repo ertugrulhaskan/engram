@@ -136,32 +136,42 @@ func pollCmd(gen uint64) tea.Cmd {
 // --- reloading after a mutation ---
 
 type reloadMsg struct {
-	mems  []memory.Memory
-	plans []plan.Plan
-	docs  []memory.DocFile
-	sync  map[string]team.SyncState
-	store string // team.Remote(): the connected store, "" when none
-	sig   string
-	err   error
+	mems     []memory.Memory
+	plans    []plan.Plan
+	docs     []memory.DocFile
+	sync     map[string]team.SyncState
+	store    string // team.Remote(): the connected store, "" when none
+	sig      string
+	plansErr error // plans could not be read; the rest of the reload stands
+	err      error // memories could not be read; nothing is replaced
 }
+
+// reloadRetrySig is the poll baseline after a first failed reload. No
+// signature equals it (combinedSig is hex digits and "|"), so the next poll
+// that reads the disk sees a change and reloads once more. Not "", which the
+// poll adopts as a first baseline without reloading.
+const reloadRetrySig = "\x00retry"
 
 func reloadCmd() tea.Cmd {
 	return func() tea.Msg {
+		roots := currentScanRoots()
 		mems, err := memory.Discover("")
 		if err != nil {
-			return reloadMsg{err: err}
+			// The signature goes back with the error, so the handler can stop
+			// the poll from retrying this same state every tick once a second
+			// try has failed too.
+			sig, _ := combinedSig(roots)
+			return reloadMsg{err: err, sig: sig}
 		}
-		plans, err := plan.Discover("")
-		if err != nil {
-			return reloadMsg{err: err} // keep the current state rather than blanking plans
-		}
-		roots := currentScanRoots()
+		// Plans failing does not hold back the memories, the same as at
+		// startup: the handler keeps the plans it has and says so.
+		plans, plansErr := plan.Discover("")
 		docs, _ := memory.DiscoverDocs("", roots) // best-effort; don't fail the reload over docs
 		syncStates, _ := team.SyncStates(mems)    // best-effort; empty when no team store
 		store := team.Remote()                    // "" when no team store
 		// Capture the signature alongside the data so the reload updates the
 		// poll baseline atomically (no reload -> sig-changed -> reload loop).
 		sig, _ := combinedSig(roots)
-		return reloadMsg{mems: mems, plans: plans, docs: docs, sync: syncStates, store: store, sig: sig}
+		return reloadMsg{mems: mems, plans: plans, docs: docs, sync: syncStates, store: store, sig: sig, plansErr: plansErr}
 	}
 }

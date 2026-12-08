@@ -165,6 +165,15 @@ func overrodeSuffix(overrode int) string {
 	return " · " + pluralLine(overrode, "1 overridden", "%d overridden")
 }
 
+// flaggedSuffix carries the scan's finding into a promote's result line under
+// the warn policy, where no dialog asked about it.
+func flaggedSuffix(found string) string {
+	if found == "" {
+		return ""
+	}
+	return " · " + found
+}
+
 // skippedSuffix reports memories the user declined during the scan walk, so a
 // partial batch never reads as a complete one.
 func skippedSuffix(skipped int) string {

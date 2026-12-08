@@ -43,6 +43,7 @@ internal/
     team/                # the shared team store over git
     secrets/             # credential scanning for the promote guard
     source/              # the per-source capability model — no UI and no IO
+    testenv/             # test-only: keeps a package's tests off your real engram config
     tui/                 # Bubble Tea UI
 ```
 
@@ -65,6 +66,12 @@ value, so a field nobody set can't decide what the UI offers.
 - **Format and vet** before committing: `gofmt -w .` and `go vet ./...`.
 - **Add tests** for logic in the non-UI packages (they're pure and easy to test).
   See `internal/memory/*_test.go` for the style.
+- **A test never writes your real config.** The `main`, `tui`, `team` and `config`
+  test packages start from `testenv.Run` in their `TestMain`, which points
+  `XDG_CONFIG_HOME` at an empty read-only directory. A test that writes settings or
+  needs a team store sets its own `t.Setenv("XDG_CONFIG_HOME", t.TempDir())` first;
+  one that forgets fails at its own write. Do the same in a new test package that can
+  reach `internal/config`.
 - **Never modify a user's memory files** except in response to an explicit user
   action (edit / create / delete / promote / withdraw / resolve). This is a core
   principle — see SPEC §2.

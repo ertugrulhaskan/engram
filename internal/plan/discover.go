@@ -51,7 +51,10 @@ func Discover(dir string) ([]Plan, error) {
 			continue
 		}
 		p := Plan{Title: titleOf(string(data), e.Name()), Body: string(data), Path: path}
-		if info, err := e.Info(); err == nil {
+		// os.Stat, not DirEntry.Info (an lstat), for the reason Signature gives:
+		// a symlinked plan is dated by its target. Dated by the link, an edit
+		// through it reloaded the list but kept the plan's old age and place.
+		if info, err := os.Stat(path); err == nil {
 			p.Modified = info.ModTime()
 		}
 		plans = append(plans, p)
@@ -112,16 +115,17 @@ func titleOf(body, filename string) string {
 		}
 		break // first non-blank line isn't a heading → use the filename
 	}
-	return titleize(strings.TrimSuffix(filename, ".md"))
+	if t := titleize(strings.TrimSuffix(filename, ".md")); t != "" {
+		return t
+	}
+	return filename // a name of only separators ("_.md"): never a blank row
 }
 
 func titleize(name string) string {
 	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' })
 	for i, p := range parts {
-		if p != "" {
-			r := []rune(p) // index by rune so a multibyte leading char isn't split
-			parts[i] = strings.ToUpper(string(r[0])) + string(r[1:])
-		}
+		r := []rune(p) // index by rune so a multibyte leading char isn't split
+		parts[i] = strings.ToUpper(string(r[0])) + string(r[1:])
 	}
 	return strings.Join(parts, " ")
 }
