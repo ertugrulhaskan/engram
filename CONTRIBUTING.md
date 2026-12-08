@@ -231,10 +231,10 @@ To cut a release:
    The line alone is a gate against a tag pushed by accident or too early, not
    against someone with write access: a tag runs the workflow file of the commit it
    points at, so a tag on a commit that has dropped the `environment:` line runs with
-   no approval. To close that, store `HOMEBREW_TAP_TOKEN` as a secret of the `release`
-   environment instead of the repository, so a job that does not name the environment
-   cannot read it; `verify-tap-token.yml` then needs the same `environment:` line to
-   keep reading it.
+   no approval. That is why `HOMEBREW_TAP_TOKEN` is a secret of the `release`
+   environment only, with no repository-level copy: a job that does not name the
+   environment cannot read it. `verify-tap-token.yml` names the same environment, so
+   both workflows wait for approval, and a manual token check needs one too.
 5. The `release` workflow first verifies that `HOMEBREW_TAP_TOKEN` can actually
    write the Homebrew tap, and **stops before publishing anything** if it cannot.
    GoReleaser creates the GitHub Release first and pushes the cask last, so without
@@ -243,7 +243,8 @@ To cut a release:
    published; fix the token and re-push the tag.
 
    You can run that same check on its own at any time, without cutting a release —
-   the **verify tap token** workflow (`gh workflow run verify-tap-token.yml`). A
+   the **verify tap token** workflow (`gh workflow run verify-tap-token.yml`; approve its
+   run in the Actions tab, as for a release). A
    token's value can never be read back, so CI is the only place able to test the
    credential actually in use. Both workflows share
    `.github/scripts/verify-tap-token.sh`, so they cannot drift apart.
@@ -282,8 +283,10 @@ release after any change to it or to the pinned version. Bumping the pin is a
 one-line edit to that file.
 
 **Tap + token (already configured):** the `ertugrulhaskan/homebrew-tap` repo exists
-and the engram repo carries a `HOMEBREW_TAP_TOKEN` Actions secret with write access
-to it (the built-in `GITHUB_TOKEN` can't push to a separate repository). That secret
+and the engram repo's `release` environment carries a `HOMEBREW_TAP_TOKEN` secret with
+write access to it (the built-in `GITHUB_TOKEN` can't push to a separate repository).
+There is no repository-level copy, so a job that does not name the environment cannot
+read it, and a run that does needs approval. That secret
 should stay a **fine-grained PAT limited to the `homebrew-tap` repository** (contents:
 read/write) rather than a broad account token. Fine-grained PATs expire, so if a release
 builds cleanly but the Homebrew cask step fails with a `401`, an expired or rotated

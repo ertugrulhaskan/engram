@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
 ### Added
 - **Visitors can withdraw analytics consent on the site.** A "Cookie settings" link in the
   footer of the home, privacy and 404 pages re-opens the banner. Decline stops Google
@@ -62,15 +64,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens an image file or makes a network request, and it takes off the clickable
   hyperlinks Glamour v2 puts on links, whose targets come from the Markdown: a link
   shows its text and URL as before, and nothing in the preview is clickable.
-- **The banner and `privacy.html` now state what the site sets and measures:** the two GA
+- **`privacy.html` now states what the site sets and measures:** the two GA
   cookies, the four enhanced-measurement events (page views including history changes,
   scrolls, outbound clicks, file downloads), `copy_install`, Google Signals off, 14-month
   retention, the `cookie-consent` and `theme` local-storage items, and how to withdraw.
-  Policy date moved to December 6, 2026. With consent given, GA now also runs on
-  `/privacy` and the 404 page, which carry the banner.
-- **The landing page builds with Tailwind 4.3.5.** The stylesheet output is unchanged apart
-  from the version banner on its first line. `package.json` now asks for `^4.3.5` for both
-  Tailwind packages.
+  The banner keeps a short summary and links to the policy. Policy date moved to
+  December 7, 2026. With consent given, GA now also runs on `/privacy` and the 404 page,
+  which carry the banner.
+- **The landing page builds with Tailwind 4.3.5.** `package.json` now asks for `^4.3.5` for
+  both Tailwind packages.
+- **The site has a new logo and a violet accent.** A new mark and wordmark in the header
+  and favicon, links and highlights in violet (one shade per mode), and a new social
+  image. The home page's roadmap adds two planned cards (a Claude Code plugin with an MCP
+  server, and multiple team stores with monorepo sub-keys), and the Team sharing card
+  names switching or disconnecting a store.
+- **The cookie banner is a small card.** Bottom-right on wide screens, a bottom sheet on
+  narrow ones, with a shorter text, a "Cookies" title and two equal buttons (Decline, and
+  a violet Accept). It slides in unless the visitor prefers reduced
+  motion. What Accept, Decline and Cookie settings do is unchanged.
+- **The demo data and screenshot are new.** The README screenshot and the home page's demo
+  show a different set of invented projects, and the demo's promote and pull views follow
+  one of its memories.
+- **Wording pass on the site.** The headline and the "where it lives" table are specific to Claude Code, the sharing section, FAQ answers and `llms.txt` describe what is shared and where more accurately (for example, what leaves your machine), and the privacy policy is plainer.
+- **Visual pass on the site.** The home page is left-aligned and wider; on wide screens the
+  demo terminal sits beside the headline and install command, so it shows in the first
+  view. The "where it lives" table now comes right after it, the three-card intro is gone
+  (its points moved into the table and sharing sections), the sharing steps are one
+  timeline, and the command palette sits beside the roadmap (now a plain list) and the FAQ
+  beside the install box. Headings use one pinned monospace font, the page has a faint
+  tint, section labels and the pulsing dots are gone, and every link and control shows a
+  violet focus ring and is at least 32 px tall. The palette mock's footer now matches the
+  TUI and is never cut off, and the demo terminal fits a 320 px screen. The install
+  command stays on one line at every width and scrolls sideways inside its box, where a
+  phone used to wrap it. The phone menu blurs the page behind it, and while it is open
+  only the menu scrolls.
+- **The tap-token check names the `release` environment**, like the release job, so both
+  wait for approval; the token is now a secret of that environment only.
 
 ### Fixed
 - **Wrapped text in the preview no longer loses its last letters.** Glamour 0.8 added its
@@ -1710,7 +1739,8 @@ memory maintenance — `@Claude` and a read-only `/files` source (Phase 1.5).
 ### Known gaps
 - Team sharing over git (promote / pull, sync-status badges) is the next phase.
 
-[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ertugrulhaskan/engram/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ertugrulhaskan/engram/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ertugrulhaskan/engram/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ertugrulhaskan/engram/compare/v0.5.2...v0.6.0
