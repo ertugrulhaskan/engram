@@ -26,101 +26,11 @@ gofmt -l .         # list any unformatted files (should print nothing)
 
 The TUI needs a real terminal — run it in your own terminal, not through a pipe.
 
-## Landing page (`www/`)
+## Website
 
-The site at [www/index.html](www/index.html) is styled with **Tailwind CSS, stock theme
-plus one exception**: the terminal mockups use the `.term` token palette defined in
-`www/css/input.css` (`t-*` utilities via `@theme inline`), whose values come verbatim
-from `internal/tui/theme.go`: Paperback in site light mode and Midnight in site dark
-mode. Keep those base hexes and semantic tokens in sync with `theme.go`; the
-web-only text overrides strengthen Paperback's small OK/Warn-derived labels and
-both themes' accent-on-selection text enough to meet web contrast requirements. Everything
-*outside* the terminal mockups stays stock: no custom colors or breakpoints there; map
-page colors to their nearest stock Tailwind shade. Character-cell widths in the mockups
-(`w-[12ch]`-style arbitrary values) are allowed — they model terminal columns. The site
-supports light / dark / system themes and is keyboard-accessible. Assets are split into
-subfolders:
-
-```
-www/
-    index.html       # markup + a tiny inline pre-paint theme guard in <head>
-    privacy.html     # privacy policy
-    404.html         # not-found page, served with a real 404 status by Pages
-    _headers         # response headers; config, not an asset, so it is never served
-    robots.txt       # crawler policy — nothing disallowed, AI agents named explicitly
-    sitemap.xml      # 2 URLs, hand-maintained <lastmod>; 404.html is left out on purpose
-    llms.txt         # plain-text site summary for LLMs
-    favicon.svg      # tab icon
-    og.png           # Open Graph / Twitter card image
-    css/
-        input.css    # Tailwind entry — source(none) + one @source per scanned file
-        styles.css   # generated, committed
-    js/
-        main.js      # page behavior — plain classic deferred script, no modules/deps
-        consent.js   # cookie consent + Google Analytics, loaded by every page
-```
-
-**Editing an inline `<script>` breaks the live site if you forget `_headers`.** The
-Content-Security-Policy there pins the SHA-256 of each inline theme guard: one hash for
-`index.html`, one shared by `privacy.html` and `404.html` (their scripts are byte-identical,
-which is why two hashes cover three pages). Change one of those scripts by a single byte and
-the hash no longer matches, so the browser refuses to run it and the page paints in the wrong
-theme — on production only, since nothing local sends the header. `_headers` carries the
-command that recomputes the hashes, and `.github/scripts/verify-site.py` checks both this
-and the `@source` requirement below. CI runs it, and you can run it directly at any time.
-Tailwind's `source(none)` is what makes that second check necessary, and it is described
-under "Sources are registered explicitly" below. The same file is also why a new page must be added to
-`input.css` as an `@source` line: without it Tailwind never emits that page's classes, and
-the page ships unstyled rather than failing loudly.
-
-`robots.txt`, `sitemap.xml`, and `llms.txt` restate content that lives in `index.html`,
-so they drift silently — when the page's pitch, install commands, or platform support
-change, update them in the same commit (and bump the sitemap's `<lastmod>`). The two
-`application/ld+json` blocks in `index.html` are subject to the same rule: the `FAQPage`
-answers must stay **word-for-word identical** to the visible FAQ cards, since mismatched
-FAQ markup is a Google structured-data policy violation. `.github/scripts/verify-site.py`
-checks that pair on every run, so drift fails CI instead of shipping. Keep `operatingSystem` in the
-`SoftwareApplication` block at `"macOS, Linux"` — it is a machine-readable support claim,
-and native Windows is out of scope rather than pending (SPEC §10).
-
-A note on `llms.txt`: it is included by maintainer preference, not evidence. Measurements
-in 2026 found ~97% of `llms.txt` files are never fetched, AI crawlers read the HTML
-directly, and no major vendor has committed to consuming it. Treat it as a cheap hedge,
-and don't let it grow into a second source of truth.
-
-```sh
-npm install          # first time only — installs the Tailwind CLI (devDependency)
-npm run build:css    # compile www/css/input.css -> www/css/styles.css (minified)
-npm run watch:css    # rebuild on change while editing
-```
-
-`www/css/styles.css` is **committed** (Cloudflare Pages serves `www/` statically with no
-build step), so rebuild and commit it whenever you change classes in `index.html`,
-`privacy.html` or `404.html`.
-
-Deploying the site is manual and separate from `git push`:
-
-```sh
-npx wrangler pages deploy www --project-name=engram-im --branch=main
-```
-
-Pages serves pages **extensionless** and 308-redirects `/privacy.html` → `/privacy`, so
-internal links, `<link rel="canonical">`, `og:url`, `sitemap.xml` and `llms.txt` must all
-use `/privacy`. Keep them consistent or the canonical points at a redirect.
-
-**Sources are registered explicitly.** `input.css` imports Tailwind with
-`source(none)`, so the only scanned files are the four `@source` lines: the three
-HTML pages and `www/js/main.js`. Without `source(none)`, Tailwind's automatic detection also
-scans the whole repo — every Go file and Markdown doc — and harvests ordinary English
-words as class candidates, silently emitting junk utilities (`.grow`, `.table`,
-`.static`, `.visible`…) into the shipped stylesheet; writing the word "grow" in a
-sentence here was enough to change the CSS. **If you add a file that references Tailwind
-classes, add an `@source` line for it** — `main.js` needs one because it toggles class
-names as string literals (`bg-blue-600`, `dark:text-green-400`, `invisible`,
-`translate-x-full`), and those exist nowhere in the HTML.
-`www/js/main.js` is a plain classic script (no build step) — edit it directly. Keep the
-pre-paint theme guard inline in `<head>` so the right theme paints on the first frame.
-`node_modules/` is gitignored and must never be committed.
+The website at [engram.im](https://engram.im) lives in its own repository, not here, so
+this repository holds only the terminal tool. Its terminal mockups reuse the colours in
+`internal/tui/theme.go`, so if you change a theme colour, say so in your pull request.
 
 ## Project layout & the one hard rule
 
@@ -195,19 +105,14 @@ To cut a release:
 
 1. Update [`CHANGELOG.md`](CHANGELOG.md): move `[Unreleased]` items into a new
    dated version section and refresh the compare/tag links.
-2. Bump the hardcoded version strings on the site and in the README —
-   `grep -nE 'v[0-9]+\.[0-9]+\.[0-9]+' www/index.html` finds the site's: the hero release
-   pill and the `engram vX.Y.Z` in each terminal mockup's header. In the README it is
-   the one `**Latest release:**` line (`grep -n 'Latest release' README.md`; missed once,
-   at `v0.6.0`, until review caught it) — its roadmap lines name past versions on
-   purpose and stay as they are. Nothing generates these, so they only stay honest by
-   hand. Since the home page's content changed, bump its `<lastmod>` in
-   `www/sitemap.xml` to the release date too (missed at `v0.6.0`). (Match the whole
-   `vX.Y.Z` shape, not a
-   `v0.`-prefixed one — a `v0.` pattern silently finds nothing the day the project
-   reaches 1.0.0 and reads as "nothing to bump".)
+2. Bump the hardcoded version string in the README. It is the one `**Latest release:**`
+   line (`grep -n 'Latest release' README.md`; missed once, at `v0.6.0`, until review
+   caught it) — its roadmap lines name past versions on purpose and stay as they are.
+   Nothing generates it, so it only stays honest by hand. (Match the whole `vX.Y.Z`
+   shape, not a `v0.`-prefixed one — a `v0.` pattern silently finds nothing the day the
+   project reaches 1.0.0 and reads as "nothing to bump".)
 
-   **The README screenshot carries one of these strings too** — its header renders
+   **The README screenshot carries the version too** — its header renders
    `engram vX.Y.Z` — so recapture it in this same commit. The version always moves at
    this step, so this is not optional: `v0.5.1` shipped `v0.5.0`'s screenshot because
    nobody re-ran the capture, not because the stamp was wrong (it had been bumped
@@ -253,14 +158,8 @@ To cut a release:
    (macOS / Linux / Windows × amd64/arm64), creates the GitHub Release with
    archives + checksums, and pushes an updated cask (`Casks/engram.rb`) to the Homebrew
    tap.
-6. Deploy the site, so the version strings from step 2 actually reach visitors —
-   deploys are manual and are *not* triggered by `git push` or by the release
-   workflow:
-   ```sh
-   npx wrangler pages deploy www --project-name=engram-im --branch=main
-   ```
-   Until this runs, engram.im keeps advertising the previous version next to an
-   install command that now installs the new one.
+6. Update the website after the tag: its version strings and its deploy are done in its
+   own repository, and nothing here triggers them.
 
 Validate config and do a full local dry-run (no publish) before tagging:
 

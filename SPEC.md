@@ -1120,66 +1120,16 @@ says that instead of rendering an empty diff.
 - `go install` for Go users.
 - Tagged releases build cross-platform binaries (GitHub Releases / equivalent).
 - Homebrew tap from the first release.
+- **Published (Phase 3 done).** The repo is public, tagged releases have shipped binaries and the
+  Homebrew cask since `v0.2.0` (CHANGELOG.md lists them). For any *future* release, the tag push
+  and visibility stay the maintainer's deliberate steps — don't perform them
+  unprompted (see the Releasing rules in CLAUDE.md / CONTRIBUTING.md).
 
 ### Website
 
-- Domain: **engram.im**. The landing page is `www/index.html`, with assets split into
-  subfolders: `www/css/` (Tailwind) and `www/js/` (behavior). Styled with **Tailwind
-  CSS — stock theme plus one custom token block**: the `.term` terminal-mockup palette
-  in `www/css/input.css` (dark = the TUI’s Midnight theme; light = its Paperback
-  theme, both based on `internal/tui/theme.go`; Paperback's small semantic text has
-  web-only accessible foreground overrides). Everything outside the terminal mockups
-  stays stock.
-  Compiled to `www/css/styles.css`. Input is `www/css/input.css`; rebuild with `npm run build:css`
-  (see CONTRIBUTING "Landing page"). The built CSS is **committed**, so there is no
-  deploy-time build. Page behavior lives in `www/js/main.js` (a plain classic deferred
-  script, no modules/dependencies); the only inline script is a tiny pre-paint theme
-  guard in `<head>` (kept inline to avoid a flash of the wrong theme). It supports
-  light / dark / system themes and is keyboard-accessible; without JavaScript, dead
-  controls are hidden and a direct mobile nav replaces the drawer. It stays in sync
-  with the docs.
-- Served via **Cloudflare Pages** (static hosting, project `engram-im`): no build step
-  (CSS is prebuilt & committed), upload directory `www`, custom domain `engram.im`.
-  Deploys are manual — `npx wrangler pages deploy www --project-name=engram-im
-  --branch=main` (omit `--branch` and you get a preview deployment that reports success
-  while production is untouched). **DNS is
-  on Cloudflare**, not Namecheap: the whole zone moved on 2026-08-07 because Cloudflare
-  cannot serve an apex from another provider's nameservers. `cruz.ns.cloudflare.com` and
-  `dean.ns.cloudflare.com` are set as Custom DNS at Namecheap, which stays the registrar
-  only, and the apex resolves to Cloudflare's proxy addresses rather than to
-  `engram-im.pages.dev`. The cost of that move is that Namecheap's email forwarding for
-  the domain stopped working, which is why mail to `@engram.im` is accepted and then
-  dropped. Note Pages serves pages
-  extensionless and 308-redirects `/x.html` → `/x`, so links, canonicals and the
-  sitemap use `/privacy`, not `/privacy.html`. Google Analytics is loaded **only after cookie consent** (see the
-  banner in each page + `www/js/consent.js`, which also handles withdrawal, the 6-month re-ask and the `copy_install` event); the [Privacy Policy](../www/privacy.html) is
-  `www/privacy.html`. `www/404.html` is the not-found page: without it Pages answers an
-  unknown path with the home page and a 200, which is wrong for both a reader and a
-  crawler. It carries `noindex` and is deliberately absent from the sitemap.
-- **Response headers** come from `www/_headers`, which Pages reads at deploy time and
-  never serves. It sets HSTS, `X-Frame-Options`, a `Permissions-Policy` denying every
-  feature the site does not use, and a Content-Security-Policy with no `'unsafe-inline'`:
-  the inline theme guards are allowed by SHA-256 hash instead. That couples the header
-  file to the markup — editing an inline script invalidates its hash and breaks the theme
-  in production only — so the recompute command lives in `_headers` beside the hashes.
-  Headers set there override Cloudflare's own, so the two it already sends correctly
-  (`X-Content-Type-Options`, `Referrer-Policy`) are restated rather than omitted, keeping
-  the whole policy in the repo.
-- **Search / AI-answer surface.** `www/robots.txt` disallows nothing and names the AI
-  *answer* agents (`OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `Claude-User`,
-  `PerplexityBot`) separately from the *training* crawlers (`GPTBot`, `ClaudeBot`,
-  `Google-Extended`, `CCBot`) — they are distinct user-agents, and both classes are
-  allowed deliberately for an MIT-licensed public tool. `www/sitemap.xml` lists the two
-  pages with hand-maintained `<lastmod>`. `www/index.html` carries `SoftwareApplication`
-  and `FAQPage` JSON-LD backing a visible `#faq` section. `www/llms.txt` is a plain-text
-  summary for LLMs, kept as a low-cost hedge rather than a measured win (no major vendor
-  consumes it today). All four restate page content, so they are on the docs-sync list in
-  CLAUDE.md; the `FAQPage` answers must match the visible cards word-for-word.
-- **Published (Phase 3 done).** The repo is public, tagged releases have shipped binaries and the
-  Homebrew cask since `v0.2.0` (CHANGELOG.md lists them), and the
-  site is **live at engram.im on Cloudflare Pages** with SSL. For any *future* release, the tag push,
-  visibility, and deploy stay the maintainer's deliberate steps — don't perform them
-  unprompted (see the Releasing rules in CLAUDE.md / CONTRIBUTING.md).
+- Domain: **engram.im**. The website lives in its own repository, not in this one, so
+  this repository holds only the terminal tool. The tool only prints the address, in
+  the About line of its help screen.
 
 ## 10. Open questions / future
 
