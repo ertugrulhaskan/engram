@@ -118,7 +118,16 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 	projectsRoot := filepath.Join(dir, "projects")
 	touched := map[string]bool{}
 	localByID := map[string]map[string]string{} // memDir -> (engram id -> local path)
-	placedIDs := map[string]map[string]bool{}   // memDir -> ids this walk placed there
+	placedIDs := map[string]map[string]bool{}   // memDir -> ids this walk placed or matched there
+	claim := func(memDir, id string) {
+		if id == "" {
+			return
+		}
+		if placedIDs[memDir] == nil {
+			placedIDs[memDir] = map[string]bool{}
+		}
+		placedIDs[memDir][id] = true
+	}
 
 	// applyExisting reconciles one existing local copy against its store copy — the
 	// three-way decision (fast-forward / ahead / conflict / up-to-date) both the
@@ -214,18 +223,53 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 		// local memory (never clobber a personal file).
 		dest := filepath.Join(memDir, name)
 		if _, err := os.Stat(dest); err == nil {
+			// A local file with no id at this name is a copy an earlier pull
+			// placed from a store file added with plain git: nothing but its
+			// content ties it to the store, whether the store copy is still
+			// unstamped or has since been adopted by a promote. The same shared
+			// content is up to date, not a conflict the user can never clear;
+			// a local file with an id is a different memory (ids missed it).
+			// Only a regular file is read, so a planted symlink is never followed.
+			// (The Stat above stays a Stat: a dangling symlink reads as free, and
+			// TestPullDoesNotPlaceTheOtherCopyWhenTheFirstWriteFails pins that.)
+			if unstampedMatch(dest, teamRaw) {
+				// This local copy is the memory's one file here, so a second
+				// store name for the same id is not placed beside it.
+				claim(memDir, meta.ID)
+				if meta.ID == "" {
+					res.UpToDate++ // still unstamped on both sides: nothing to link
+					return
+				}
+				// The store copy has since been adopted (a promote stamped it).
+				// Link the local copy: add the store's engram block, anchored to
+				// the shared content both sides hold, so it matches by id like any
+				// shared memory from now on. Only the engram block is written —
+				// Claude's fields and the body stay byte for byte. Left
+				// unstamped, it read as up to date while its own promote minted a
+				// new id and was refused as a different memory.
+				// The stamp is computed in the plan too, so a file it can't be
+				// written into reads as a conflict in the confirm as well as after.
+				stamped, ok := linkStamp(dest, teamRaw, meta)
+				if !ok {
+					res.Conflicts++
+					return
+				}
+				if write {
+					if err := os.WriteFile(dest, []byte(stamped), 0o644); err != nil {
+						return // best-effort: leave it for the next pull
+					}
+					touched[memDir] = true
+				}
+				res.Updated++
+				return
+			}
 			res.Conflicts++
 			return
 		}
 		// Claimed before the write, which only the apply attempts: a write that
 		// fails must not hand the id to the next copy of it, a file the plan
 		// never listed. The next pull tries this same copy again.
-		if meta.ID != "" {
-			if placedIDs[memDir] == nil {
-				placedIDs[memDir] = map[string]bool{}
-			}
-			placedIDs[memDir][meta.ID] = true
-		}
+		claim(memDir, meta.ID)
 		if write {
 			if err := os.MkdirAll(memDir, 0o755); err != nil {
 				return // best-effort: can't create the local dir — skip
@@ -450,6 +494,46 @@ func decidePull(localRaw, teamRaw, base string) pullAction {
 // spurious conflict.
 func sameContent(a, b string) bool {
 	return strings.ReplaceAll(a, "\r\n", "\n") == strings.ReplaceAll(b, "\r\n", "\n")
+}
+
+// unstampedMatch reports whether dest is a regular local file with no engram id
+// whose shared content equals teamRaw's. Pull uses it to recognize a copy it
+// placed from a store file added with plain git, which has no id to match by.
+func unstampedMatch(dest string, teamRaw []byte) bool {
+	fi, err := os.Lstat(dest)
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	cur, err := os.ReadFile(dest)
+	if err != nil {
+		return false
+	}
+	if m, ok, err := memory.ReadEngram(string(cur)); err != nil || (ok && m.ID != "") {
+		return false
+	}
+	a, err := memory.ContentDigest(string(cur))
+	if err != nil {
+		return false
+	}
+	b, err := memory.ContentDigest(string(teamRaw))
+	return err == nil && a == b
+}
+
+// linkStamp returns the local file at dest with the adopted store copy's engram
+// block added, anchored to the shared content both sides hold. Only the engram
+// block changes; ok is false when the file can't be read or stamped.
+func linkStamp(dest string, teamRaw []byte, meta memory.EngramMeta) (string, bool) {
+	cur, err := os.ReadFile(dest)
+	if err != nil {
+		return "", false
+	}
+	anchor, err := memory.ContentDigest(string(teamRaw))
+	if err != nil {
+		return "", false
+	}
+	meta.SyncedHash = anchor
+	stamped, err := memory.WriteEngram(string(cur), meta)
+	return stamped, err == nil
 }
 
 // indexByID maps engram.id -> file path for the memory files in dir.

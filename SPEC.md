@@ -436,6 +436,13 @@ filename. The id is assigned once, on the first promote.
   for a `>resolve`. Without this, promoting a stale copy replaced the teammate's edit
   and re-stamped the anchor, so the badges hid what was lost.
 
+  **Promote never overwrites a file it can't identify.** A store file at the
+  destination with a different `engram.id` is refused (rename first). One with no `id`,
+  added or changed with plain git, is refused unless its shared content matches the
+  memory being promoted, in which case the promote adopts it and stamps it. Nothing
+  records that a local copy came from such a file, so an edit of a pulled copy is
+  refused too, and is shared under another name.
+
   **A rename moves the store copy.** After the new-named copy is written, any other
   file in the *same store folder* that carries the memory's id is removed in the same
   commit (`renamedFrom`). Left there, it stayed at its old content, the store held two
@@ -794,7 +801,15 @@ presence (no orphan chip).
 
 - **Pull never overwrites a change.** Only a provable fast-forward (local digest equals
   the recorded base) rewrites a local file; an `ahead` or `conflict` (or any anchor-less
-  `unknown`) is left untouched. Matching is by `id`, not filename.
+  `unknown`) is left untouched. Matching is by `id`, not filename. A local copy with no
+  `id` (placed from a store file committed with plain git) can only be matched by content:
+  identical shared content at the same filename is up to date. Once a promote has adopted
+  the store copy (stamped it with an `id`), pull adds that `engram:` block to the local
+  copy (anchored to the shared content both hold; nothing else in the file changes), so it
+  matches by `id` from then on. Anything else is a conflict.
+- **Promote never overwrites someone else's file.** A store file at the destination with a
+  different `id` is refused; one with no `id` is refused unless its shared content matches
+  the memory being promoted, which adopts it.
 - **Resolving** (`>resolve`) brackets both versions' shared content with git-style markers in
   `$EDITOR` and re-anchors on save (see **resolve** under §7 Operations), and previews the
   two sides as an inline diff first (§8.4).
@@ -863,7 +878,8 @@ engram/
             help.go          # ? help overlay: keybinding cheat-sheet + about footer; the key list scrolls when the frame is too short for it, never starting on a group's blank line (helpOffSeparator, helpEndTop)
             teamactions.go   # >promote / >pull / >withdraw / >resolve / >init dispatchers + teamBlocked gate (git on PATH, no disconnect in flight)
             disconnect.go    # >disconnect: confirm modal (store URL, kept count) + background disconnect command
-            alias.go         # >alias: actionAlias / clearAlias (persist projectAliases via config.Update, the one write path) + projectKey adapter over team.ResolveKey
+            alias.go         # >alias: actionAlias / finishAlias / clearAlias (persist projectAliases via config.Update, the one write path)
+            keys.go          # project keys for promote and >alias, resolved by git off the UI thread: keyRequest → keysResolvedMsg, latest request only, never over another open view, esc cancels a pending promote
             promote.go       # >promote: team scope picker modal + background promote command
             promotebatch.go  # >promote over a marked set: each memory's own project key, one commit
             marks.go         # the marked set: `a` toggles every memory in the list (the type filter is the selection)

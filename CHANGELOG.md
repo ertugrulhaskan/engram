@@ -10,6 +10,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-08
+
+### Fixed
+- **A team memory added with plain git no longer shows as a conflict on every pull.** When
+  your local copy still matches the store file, pull counts it as up to date. Once someone
+  promotes that file with engram, pull links your copy to it (adding only the engram
+  block), so it syncs like any shared memory from then on. If either side has changed it,
+  it is still a conflict and is left alone.
+- **Promote no longer overwrites a store file added with plain git.** If a file with no
+  engram id already sits at the destination with different content, promote refuses and
+  asks you to save yours under another name. This also applies to your own edit of a copy
+  pulled from such a file. Promoting the same content still adopts the file.
+- **Promote and `>alias` no longer freeze the screen while git looks up the project's
+  remote.** The lookup runs in the background with a "checking…" line; on a slow network
+  drive or a stuck git lock, the rest of engram keeps responding.
+- **Two projects with the same folder name are no longer merged into one group.**
+  `~/work/app` and `~/personal/app` each get their own group, labelled `work/app` and
+  `personal/app`, and memories with the same name and title keep a stable order.
+- **A remote URL with an IPv6 address** (`ssh://git@[::1]:2222/acme/app`) is now keyed by
+  its address, not cut at the first colon, so two such servers no longer share a project.
+  Brackets around anything other than an IPv6 address are refused as an unrecognized URL.
+- **An empty `MEMORY.md` gets its `# Memory index` header** when engram adds the first
+  entry, instead of a blank first line.
+
 ## [0.8.0] - 2026-12-08
 
 ### Changed
@@ -1852,7 +1876,8 @@ memory maintenance — `@Claude` and a read-only `/files` source (Phase 1.5).
 ### Known gaps
 - Team sharing over git (promote / pull, sync-status badges) is the next phase.
 
-[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/ertugrulhaskan/engram/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/ertugrulhaskan/engram/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ertugrulhaskan/engram/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ertugrulhaskan/engram/compare/v0.6.0...v0.6.1

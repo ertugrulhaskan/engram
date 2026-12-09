@@ -257,21 +257,40 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		}
 	}
 
-	// Refuse to clobber a *different* memory already at this path — a filename
-	// collision, most likely in the flat global/ namespace. Checked before any
-	// write so a refusal leaves the local file untouched.
-	if cur, err := os.ReadFile(dest); err == nil {
-		if dm, ok, _ := memory.ReadEngram(string(cur)); ok && dm.ID != "" && dm.ID != id {
-			return p, fmt.Errorf("a different memory is already promoted as %s — rename this one first", rel)
-		}
-	}
-
 	// The sync anchor is the digest of the shared content being promoted; because
 	// ContentDigest excludes the engram block, it is independent of the anchor we're
 	// about to write (no circularity) and identical on the local and store copies.
 	digest, err := memory.ContentDigest(string(raw))
 	if err != nil {
 		return p, fmt.Errorf("hashing memory content: %v", err)
+	}
+
+	// Refuse to clobber a *different* memory already at this path — a filename
+	// collision, most likely in the flat global/ namespace. Checked before any
+	// write so a refusal leaves the local file untouched.
+	if cur, err := os.ReadFile(dest); err == nil {
+		dm, ok, rerr := memory.ReadEngram(string(cur))
+		if rerr != nil {
+			// Unparseable frontmatter may still hide an id: never adopt it.
+			return p, fmt.Errorf("can't read the team store's copy of %s (%v) — fix or remove it in the team store, or save yours under another name", rel, rerr)
+		}
+		if ok && dm.ID != "" && dm.ID != id {
+			return p, fmt.Errorf("a different memory is already promoted as %s — rename this one first", rel)
+		}
+		// A store file with no id (committed with plain git) can't be told apart
+		// by identity, so its content decides: the same shared content is this
+		// memory being adopted; anything else may be someone's file, never
+		// overwritten. That includes a local edit of a copy pull placed from it:
+		// nothing records that the copy came from there.
+		if !ok || dm.ID == "" {
+			curDigest, err := memory.ContentDigest(string(cur))
+			if err != nil {
+				return p, fmt.Errorf("can't read the team store's copy of %s (%v) — fix or remove it in the team store, or save yours under another name", rel, err)
+			}
+			if curDigest != digest {
+				return p, fmt.Errorf("%s in the team store was added or changed outside engram and has different content — save yours under another name", rel)
+			}
+		}
 	}
 
 	// Never revert a newer team version. A promote overwrites the store copy and

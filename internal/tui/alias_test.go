@@ -111,6 +111,7 @@ func TestGitMissingIsReported(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // nothing on it, so git isn't found
 	m := ready(t)
 	tm, _ := m.actionPromote()
+	tm = settleKeys(tm)
 	if got := tm.(Model).status; !strings.Contains(got, "git not found") {
 		t.Errorf("promote without git: status = %q, want the git-not-found line", got)
 	}
@@ -147,15 +148,18 @@ func TestAliasCommand(t *testing.T) {
 	dir := m.rows[m.cursor].item.ProjectDir
 
 	tm, _ := m.actionAlias("")
+	tm = settleKeys(tm)
 	if got := tm.(Model).status; !strings.Contains(got, "usage: >alias <name>") {
 		t.Errorf("bare >alias status = %q, want the usage line", got)
 	}
 	tm, _ = m.actionAlias("bad/alias")
+	tm = settleKeys(tm)
 	if got := tm.(Model).status; !strings.Contains(got, "letters, digits") {
 		t.Errorf("bad alias status = %q, want the rule", got)
 	}
 
 	tm, _ = m.actionAlias("  Acme-App ")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if got.aliases[memDir] != "acme-app" {
 		t.Errorf("aliases[%q] = %q, want acme-app (normalized, keyed by memory dir)", memDir, got.aliases[memDir])
@@ -170,12 +174,14 @@ func TestAliasCommand(t *testing.T) {
 		t.Errorf("projectKey after >alias = %q, want alias/acme-app", key)
 	}
 	tm, _ = got.actionAlias("")
+	tm = settleKeys(tm)
 	if st := tm.(Model).status; !strings.Contains(st, "keyed by alias/acme-app") {
 		t.Errorf("bare >alias after setting = %q, want the current key", st)
 	}
 
 	// `>alias -` clears it, on disk and in the session.
 	tm, _ = got.actionAlias("-")
+	tm = settleKeys(tm)
 	cleared := tm.(Model)
 	if _, still := cleared.aliases[memDir]; still || loadCfg().ProjectAliases[memDir] != "" {
 		t.Errorf("after >alias -: aliases=%v persisted=%q, want none", cleared.aliases, loadCfg().ProjectAliases[memDir])
@@ -184,6 +190,7 @@ func TestAliasCommand(t *testing.T) {
 		t.Errorf("clear status = %q", cleared.status)
 	}
 	tm, _ = cleared.actionAlias("-")
+	tm = settleKeys(tm)
 	if st := tm.(Model).status; st != "no alias set for this project" {
 		t.Errorf("clearing twice: status = %q", st)
 	}
@@ -204,6 +211,7 @@ func TestAliasRefusedForHomeProject(t *testing.T) {
 	}
 	m.rows[m.cursor].item.ProjectDir = home
 	tm, _ := m.actionAlias("personal")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if !strings.Contains(got.status, "home folder") || len(got.aliases) != 0 {
 		t.Errorf("status = %q aliases = %v, want the home-folder refusal and nothing stored", got.status, got.aliases)
@@ -222,6 +230,7 @@ func TestAliasRefusedWhenRemoteExists(t *testing.T) {
 	}
 	m.rows[m.cursor].item.ProjectDir = gitRepo(t, "git@github.com:acme/app.git")
 	tm, _ := m.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if !strings.Contains(got.status, "keyed by github.com/acme/app") {
 		t.Errorf("status = %q, want the refusal naming the remote key", got.status)
@@ -232,6 +241,7 @@ func TestAliasRefusedWhenRemoteExists(t *testing.T) {
 
 	m.rows[m.cursor].item.ProjectDir = gitRepo(t, "/srv/repo.git")
 	tm, _ = m.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	got = tm.(Model)
 	if !strings.Contains(got.status, "can't tell whether this project has a remote") {
 		t.Errorf("unkeyable origin: status = %q, want the can't-tell refusal", got.status)
@@ -245,12 +255,14 @@ func TestAliasRefusedWhenRemoteExists(t *testing.T) {
 	// reports the alias still in effect rather than the refusal.
 	m.rows[m.cursor].item.ProjectDir = filepath.Join(t.TempDir(), "gone")
 	tm, _ = m.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	got = tm.(Model)
 	if !strings.Contains(got.status, "directory is gone") || len(got.aliases) != 0 {
 		t.Errorf("vanished dir: status = %q aliases = %v, want the gone refusal and nothing stored", got.status, got.aliases)
 	}
 	m.aliases = map[string]string{m.rows[m.cursor].item.MemDir: "acme-app"}
 	tm, _ = m.actionAlias("")
+	tm = settleKeys(tm)
 	if st := tm.(Model).status; !strings.Contains(st, "keyed by alias/acme-app") || !strings.Contains(st, "still applies") {
 		t.Errorf("bare >alias on a vanished dir: status = %q, want the alias still in effect", st)
 	}
@@ -265,6 +277,7 @@ func TestAliasRefusedWhenTaken(t *testing.T) {
 	m := ready(t)
 	memDir := remoteless(t, &m)
 	tm, _ := m.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if got.aliases[memDir] != "acme-app" {
 		t.Fatalf("setup: first alias not stored: %v", got.aliases)
@@ -273,6 +286,7 @@ func TestAliasRefusedWhenTaken(t *testing.T) {
 	elsewhere := t.TempDir()
 	got.rows[got.cursor].item.MemDir = elsewhere
 	tm, _ = got.actionAlias("ACME-app") // same alias after normalization
+	tm = settleKeys(tm)
 	after := tm.(Model)
 	if !strings.Contains(after.status, "already keys "+memDir) {
 		t.Errorf("status = %q, want the refusal naming the project that holds the alias", after.status)
@@ -292,6 +306,7 @@ func TestAliasRefusedWhenTaken(t *testing.T) {
 	}
 	got.aliases, got.aliasDropped = team.CleanAliases(cfg.ProjectAliases)
 	tm, _ = got.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	kept := tm.(Model)
 	if !strings.Contains(kept.status, "already keys "+stale) || !strings.Contains(kept.status, "projectAliases") {
 		t.Errorf("gone holder: status = %q, want the refusal naming it and the way out", kept.status)
@@ -318,6 +333,7 @@ func TestAliasRefusesUnparseableConfig(t *testing.T) {
 	m := ready(t)
 	remoteless(t, &m)
 	tm, _ := m.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if !strings.Contains(got.status, "doesn't parse") {
 		t.Errorf("status = %q, want the parse refusal", got.status)
@@ -340,6 +356,7 @@ func TestPaletteAliasArg(t *testing.T) {
 	m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 	m = typeRunes(m, ">alias Nimbus")
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = settleKeys(m)
 	got := m.(Model)
 	if got.mode != modeNormal {
 		t.Errorf("mode after enter = %v, want modeNormal", got.mode)
@@ -376,6 +393,7 @@ func TestAliasClearWorksOnARefusedProject(t *testing.T) {
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
 
 	tm, _ := m.actionAlias("-")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if len(got.aliases) != 0 {
 		t.Errorf("aliases = %v, want the entry cleared", got.aliases)
@@ -434,6 +452,7 @@ func TestAliasReservedHostIsNotBlamedOnGit(t *testing.T) {
 
 	for _, arg := range []string{"whatever", ""} {
 		tm, _ := m.actionAlias(arg)
+		tm = settleKeys(tm)
 		got := tm.(Model).status
 		if strings.Contains(got, "can't tell whether") {
 			t.Errorf("actionAlias(%q): status blames git for an answer git gave: %q", arg, got)
@@ -621,6 +640,7 @@ func TestBareAliasNamesADroppedEntry(t *testing.T) {
 	_ = remoteless(t, &m)
 	m.aliasDropped = []string{"shared is claimed by /c/memory and /d/memory"}
 	tm, _ := m.actionAlias("")
+	tm = settleKeys(tm)
 	got := tm.(Model).status
 	if !strings.Contains(got, "ignored") || !strings.Contains(got, "shared is claimed by") {
 		t.Errorf("status = %q, want the dropped-entry explanation", got)
@@ -653,11 +673,13 @@ func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
 	}
 
 	tm, _ := m.actionAlias("-")
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if len(got.aliasDropped) != 0 {
 		t.Errorf("after clearing the only entry, aliasDropped = %v, want none", got.aliasDropped)
 	}
 	tm, _ = got.actionAlias("")
+	tm = settleKeys(tm)
 	if s := tm.(Model).status; strings.Contains(s, "ignored") {
 		t.Errorf("bare >alias still reports a removed entry: %q", s)
 	}
@@ -668,6 +690,7 @@ func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
 	tm, _ = m.actionAlias("acme-app")
+	tm = settleKeys(tm)
 	got = tm.(Model)
 	if len(got.aliasDropped) != 0 {
 		t.Errorf("after replacing the entry, aliasDropped = %v, want none", got.aliasDropped)
@@ -719,4 +742,24 @@ func TestPromoteItemsCarryCloneDirsOnlyForProjectPlacements(t *testing.T) {
 	if d := cloneDirs(targets, ""); d != nil {
 		t.Errorf("empty placement got %v, want none", d)
 	}
+}
+
+// projectKey resolves a project's store key through team.ResolveKey with the
+// alias configured for its memory dir, as a promote's key request does.
+func (m Model) projectKey(dir, memDir string) string {
+	key, _ := team.ResolveKey(dir, m.aliases[memDir])
+	return key
+}
+
+// settleKeys answers a pending key request in place, as the command would,
+// so a test can drive promote and >alias without a program loop.
+func settleKeys(tm tea.Model) tea.Model {
+	m := tm.(Model)
+	for _, req := range []*keyRequest{m.pendingAlias, m.pendingKeys} {
+		if req != nil {
+			next, _ := m.Update(req.resolve())
+			m = next.(Model)
+		}
+	}
+	return m
 }

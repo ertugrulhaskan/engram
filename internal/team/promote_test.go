@@ -388,3 +388,92 @@ func TestPromoteBatchRefusesCaseOnlyCollision(t *testing.T) {
 		}
 	}
 }
+
+// A store file committed with plain git has no engram id, so the id guard can't
+// see it. Promoting a different memory to its path must be refused, not overwrite
+// and push over the teammate's file; promoting the same content adopts it.
+func TestPromoteRefusesUnstampedStoreCollision(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	root := t.TempDir()
+	hermeticGitEnv(t, root)
+	cfg := filepath.Join(root, "gitconfig")
+	if err := os.WriteFile(cfg, []byte("[user]\n\tname = P\n\temail = p@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+
+	bare := filepath.Join(root, "remote.git")
+	gitT(t, "", "init", "--bare", bare)
+	if err := InitTeam("file://" + bare); err != nil {
+		t.Fatalf("InitTeam: %v", err)
+	}
+
+	mate := filepath.Join(root, "mate")
+	gitT(t, "", "clone", "file://"+bare, mate)
+	theirs := "# Testing\n\nthe teammate's notes\n"
+	matePath := filepath.Join(mate, "global", "testing.md")
+	if err := os.MkdirAll(filepath.Dir(matePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(matePath, []byte(theirs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, mate, "add", "-A")
+	gitT(t, mate, "commit", "-m", "add testing")
+	gitT(t, mate, "push")
+
+	write := func(p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mineBody := "# Testing\n\nmy own, different notes\n"
+	mine := filepath.Join(root, "projA", "memory", "testing.md")
+	write(mine, mineBody)
+	_, err := promote(mine, "global")
+	if err == nil || !strings.Contains(err.Error(), "outside engram") {
+		t.Errorf("promote over a different unstamped store file = %v, want the outside-engram refusal", err)
+	}
+	if got, _ := os.ReadFile(mine); string(got) != mineBody {
+		t.Errorf("a refused promote changed the local file:\n%s", got)
+	}
+	// A local memory that already carries an id is refused the same way: its id
+	// proves nothing about a store file that has none.
+	stampedBody := "---\nengram:\n    id: ID-MINE\n---\n# Testing\n\nmy stamped notes\n"
+	stamped := filepath.Join(root, "projC", "memory", "testing.md")
+	write(stamped, stampedBody)
+	if _, err := promote(stamped, "global"); err == nil || !strings.Contains(err.Error(), "outside engram") {
+		t.Errorf("promote of a stamped memory over a different unstamped store file = %v, want the outside-engram refusal", err)
+	}
+	if got, _ := os.ReadFile(stamped); string(got) != stampedBody {
+		t.Errorf("a refused promote changed the stamped local file:\n%s", got)
+	}
+	gitT(t, mate, "pull")
+	if got, _ := os.ReadFile(matePath); string(got) != theirs {
+		t.Errorf("the teammate's file was overwritten:\n%s", got)
+	}
+
+	// The same content adopts the store file: the promote succeeds and stamps
+	// both copies with one id.
+	same := filepath.Join(root, "projB", "memory", "testing.md")
+	write(same, theirs)
+	if _, err := promote(same, "global"); err != nil {
+		t.Fatalf("promoting identical content should adopt the unstamped file: %v", err)
+	}
+	gitT(t, mate, "pull")
+	stored, _ := os.ReadFile(matePath)
+	sm, ok, _ := memory.ReadEngram(string(stored))
+	if !ok || sm.ID == "" {
+		t.Fatalf("the adopted store copy was not stamped:\n%s", stored)
+	}
+	local, _ := os.ReadFile(same)
+	if lm, _, _ := memory.ReadEngram(string(local)); lm.ID != sm.ID {
+		t.Errorf("local id %q, store id %q: adoption should share one id", lm.ID, sm.ID)
+	}
+}

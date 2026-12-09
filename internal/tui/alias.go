@@ -20,13 +20,6 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
 
-// projectKey resolves a project's store key through team.ResolveKey with the
-// alias configured for its memory dir.
-func (m Model) projectKey(dir, memDir string) string {
-	key, _ := team.ResolveKey(dir, m.aliases[memDir])
-	return key
-}
-
 // configErr words a config write that was refused, adding the way out when
 // the file itself is the problem.
 func configErr(err error) string {
@@ -64,13 +57,26 @@ func (m Model) actionAlias(name string) (tea.Model, tea.Cmd) {
 	if cmd := m.teamBlocked(); cmd != nil {
 		return m, cmd // without git, "no remote" can't be told from "no git"
 	}
-	// The home folder is refused below as team.RemoteHome, not by a check of
-	// its own: an alias is a name invented for a project with no identity of
-	// its own, and Claude's home-folder project — sessions run outside any
-	// repository — isn't one. A real remote still keys it, and arrives here as
-	// RemoteFound like any other, so only the alias is refused.
-	key, state, err := team.ClassifyRemote(it.ProjectDir)
-	alias := m.aliases[it.MemDir]
+	// git classifies the remote off the UI thread (keys.go); finishAlias
+	// takes it from there.
+	m.setStatus("checking the project's git remote…") // no timer: it stays until git answers (applyKeys clears it); set first, so the request remembers it
+	cmd := m.requestKeys(keyRequest{kind: keyAlias, name: name, items: []keySource{{
+		path: it.Path, dir: it.ProjectDir, memDir: it.MemDir,
+	}}})
+	return m, cmd
+}
+
+// finishAlias reports or sets the alias once git has classified the project's
+// remote. The home folder is refused below as team.RemoteHome, not by a check
+// of its own: an alias is a name invented for a project with no identity of
+// its own, and Claude's home-folder project — sessions run outside any
+// repository — isn't one. A real remote still keys it, and arrives here as
+// RemoteFound like any other, so only the alias is refused.
+func (m Model) finishAlias(msg keysResolvedMsg) (tea.Model, tea.Cmd) {
+	it := msg.req.items[0]
+	name := msg.req.name
+	key, state, err := msg.key, msg.state, msg.err
+	alias := m.aliases[it.memDir]
 	if name == "" { // report the key in effect
 		switch state {
 		case team.RemoteFound:
@@ -110,7 +116,7 @@ func (m Model) actionAlias(name string) (tea.Model, tea.Cmd) {
 	case team.RemoteGone:
 		// An alias already set keeps working (team.ResolveKey); a new one can't
 		// be checked against a remote that may have existed there.
-		return m, m.setDanger("this project's directory is gone (" + it.ProjectDir + ") — an alias already set still applies; a new one can't be set")
+		return m, m.setDanger("this project's directory is gone (" + it.dir + ") — an alias already set still applies; a new one can't be set")
 	case team.RemoteUnknown:
 		// An origin whose URL can't be keyed, a repository git won't read: an
 		// alias would be a guess about a project we can't see.
@@ -137,10 +143,10 @@ func (m Model) actionAlias(name string) (tea.Model, tea.Cmd) {
 		if c.ProjectAliases == nil {
 			c.ProjectAliases = map[string]string{}
 		}
-		if err := team.SetAlias(c.ProjectAliases, it.MemDir, name); err != nil {
+		if err := team.SetAlias(c.ProjectAliases, it.memDir, name); err != nil {
 			return err
 		}
-		clean = c.ProjectAliases[it.MemDir]
+		clean = c.ProjectAliases[it.memDir]
 		// Take the map Update just wrote rather than reading the file back: a
 		// re-read that failed and was answered with a zero Config would
 		// silently empty every alias this session holds — promote and pull

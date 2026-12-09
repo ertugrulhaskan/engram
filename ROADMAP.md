@@ -7,11 +7,11 @@ later ones never land.
 > name chunks of work; shipped releases follow [SemVer](https://semver.org), starting
 > at `v0.1.0`. (Phase 1 and Phase 1.5 are released together as `v0.1.0`.)
 >
-> After Phase 4, a finishing pass (`v0.7.0`) closed out the current feature set, and
+> After Phase 4, a finishing pass (`v0.7.0`) closed out the current feature set,
 > `v0.8.0` moved the TUI to the Charm v2 libraries and took the website out of this
-> repository; Phase 5 and Phase 6 are the planned work. Items that can't be built
-> today, or aren't worth building, are listed under [Not planned](#not-planned) with
-> the reason.
+> repository, and `v0.8.1` fixed what a whole-codebase review found after that. Phase 5
+> and Phase 6 are the planned work. Items that can't be built today, or aren't worth
+> building, are listed under [Not planned](#not-planned) with the reason.
 
 ---
 
