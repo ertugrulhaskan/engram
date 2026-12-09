@@ -7,8 +7,9 @@ SPEC.md before changing behavior.
 
 ## Before you commit — review gate
 
-Before every commit, run these in order and **share findings + highlight the important
-points after each step** (don't fold them into one silent summary):
+Run these and **share findings + highlight the important points after each step** (don't
+fold them into one silent summary). Steps 1, 2 and 4 come before you commit; step 3 runs
+on the local commit, before you push:
 
 1. **Check library APIs and layering.** Verify Bubble Tea / lipgloss / glamour and any
    other library APIs against current docs with `context7` — don't trust memory — and
@@ -24,8 +25,10 @@ points after each step** (don't fold them into one silent summary):
    Name the level every time, because a bare `/code-review` reuses whichever level was
    typed last. `/code-review max` is the exception — it is the costliest level and starts
    many reviewer subagents, so ask the maintainer rather than running it.
-3. **`/security-review`** over the pending branch changes. Also agent-runnable: run the
-   real skill, never a folded-in inline assessment.
+3. **`/security-review`** reads only committed changes, so commit locally first, then run
+   it on that commit. Fix what it finds as a further local commit, reviewed the same way,
+   and push only after that. Also agent-runnable: run the real skill, never a folded-in
+   inline assessment.
 4. **Sync the docs** — see "Keep the docs in sync" below (CHANGELOG, ROADMAP, SPEC,
    README, this file, memories, plans).
 
