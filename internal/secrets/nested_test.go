@@ -251,11 +251,11 @@ func TestScanFindsOpenAIKeysWithSeparators(t *testing.T) {
 
 // A temporary (STS) access key id starts ASIA, not AKIA.
 func TestScanFindsTemporaryAWSKeyIDs(t *testing.T) {
-	if fs := Scan("session key ASIAIOSFODNN7EXAMPLE", ScopeSecrets); !hasRule(fs, "aws-access-key-id") {
+	if fs := Scan("session key ASIA"+"IOSFODNN7EXAMPLE", ScopeSecrets); !hasRule(fs, "aws-access-key-id") {
 		t.Errorf("findings %v, want aws-access-key-id", rulesOf(fs))
 	}
 	// An all-caps word run that merely contains ASIA is not one.
-	if fs := Scan("region SOUTHEASTASIAPRODUCTIONCLUSTERNODE", ScopeSecrets); len(fs) != 0 {
+	if fs := Scan("region SOUTHEASTASIA"+"PRODUCTIONCLUSTERNODE", ScopeSecrets); len(fs) != 0 {
 		t.Errorf("a word run read as a key id: %v", rulesOf(fs))
 	}
 }

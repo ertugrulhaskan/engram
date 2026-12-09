@@ -9,7 +9,7 @@ func TestScan_Secrets(t *testing.T) {
 	cases := []struct {
 		name, content, wantRule string
 	}{
-		{"aws", "key = AKIAIOSFODNN7EXAMPLE here", "aws-access-key-id"},
+		{"aws", "key = AKIA" + "IOSFODNN7EXAMPLE here", "aws-access-key-id"},
 		{"github", "ghp_" + strings.Repeat("a", 36), "github-token"},
 		{"github-pat", "github_pat_" + strings.Repeat("b", 30), "github-fine-grained-pat"},
 		{"anthropic", "sk-ant-api03-" + strings.Repeat("c", 24), "anthropic-api-key"},
@@ -49,7 +49,7 @@ func TestScan_Secrets(t *testing.T) {
 func TestScan_DedupesProviderAndGeneric(t *testing.T) {
 	// "access_key = AKIA…" matches both the generic keyword rule and the precise
 	// aws rule — the generic one must be suppressed so the secret is reported once.
-	fs := Scan("access_key = AKIAIOSFODNN7EXAMPLE", ScopeSecrets)
+	fs := Scan("access_key = AKIA"+"IOSFODNN7EXAMPLE", ScopeSecrets)
 	if len(fs) != 1 || fs[0].Rule != "aws-access-key-id" {
 		t.Errorf("want a single aws finding, got %+v", fs)
 	}
@@ -63,7 +63,7 @@ func TestScan_Clean(t *testing.T) {
 }
 
 func TestScan_Redacted(t *testing.T) {
-	secret := "AKIAIOSFODNN7EXAMPLE"
+	secret := "AKIA" + "IOSFODNN7EXAMPLE"
 	fs := Scan("k = "+secret, ScopeSecrets)
 	if len(fs) == 0 {
 		t.Fatal("expected a finding")
@@ -94,7 +94,7 @@ func TestScan_PIIScopeGating(t *testing.T) {
 }
 
 func TestScan_LineNumbers(t *testing.T) {
-	content := "line one\nline two\nkey = AKIAIOSFODNN7EXAMPLE\n"
+	content := "line one\nline two\nkey = AKIA" + "IOSFODNN7EXAMPLE\n"
 	fs := Scan(content, ScopeSecrets)
 	if len(fs) == 0 || fs[0].Line != 3 {
 		t.Errorf("expected finding on line 3, got %+v", fs)
@@ -190,7 +190,7 @@ func TestScanDoesNotFuseProse(t *testing.T) {
 	// The no-wrap case: the second pass sees exactly what the first did, so every
 	// finding must appear once. This is the property that keeps the new pass from
 	// changing established behavior.
-	single := "aws_key = AKIA1234567890ABCDEF\n"
+	single := "aws_key = AKIA" + "1234567890ABCDEF\n"
 	got := Scan(single, ScopeSecrets)
 	counts := map[string]int{}
 	for _, f := range got {
@@ -296,7 +296,7 @@ func TestWrapBoundaryIsMultibyteSafe(t *testing.T) {
 func TestScanReportsAWrappedSecretOnce(t *testing.T) {
 	// Line 1 ends in a token-like run, so the wrap join fires; line 2 is a complete
 	// AWS key the physical pass finds on its own.
-	content := "seed abc123def456ghi789xyz\nAKIA1234567890ABCDEF\ntail\n"
+	content := "seed abc123def456ghi789xyz\nAKIA" + "1234567890ABCDEF\ntail\n"
 
 	got := Scan(content, ScopeSecrets)
 	aws := 0

@@ -270,7 +270,7 @@ func TestBatchScanCoversEveryMemory(t *testing.T) {
 	items := []batchItem{
 		{path: write("one.md", "nothing to see"), title: "one", placement: "global"},
 		{path: write("two.md", "still nothing"), title: "two", placement: "global"},
-		{path: write("three.md", "key = AKIAIOSFODNN7EXAMPLE here"), title: "three", placement: "global"},
+		{path: write("three.md", "key = AKIA"+"IOSFODNN7EXAMPLE here"), title: "three", placement: "global"},
 	}
 
 	m := ready(t)

@@ -12,7 +12,7 @@ func TestScanForSecrets(t *testing.T) {
 	dir := t.TempDir()
 
 	dirty := filepath.Join(dir, "dirty.md")
-	if err := os.WriteFile(dirty, []byte("# Notes\n\naws key = AKIAIOSFODNN7EXAMPLE\n"), 0o644); err != nil {
+	if err := os.WriteFile(dirty, []byte("# Notes\n\naws key = AKIA"+"IOSFODNN7EXAMPLE\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fs, err := ScanForSecrets(dirty, secrets.ScopeSecrets)
