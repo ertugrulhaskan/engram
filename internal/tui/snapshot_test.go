@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ func mem(title, desc string, t memory.Type, proj, path, date string) memory.Memo
 		Body:        "# " + title + "\n\n" + desc + "\n\n- point one\n- point two\n",
 		Path:        path,
 		Modified:    mod,
-		Project:     memory.Project{Name: proj, MemoryDir: path},
+		Project:     memory.Project{Name: proj, MemoryDir: filepath.Dir(path)},
 	}
 }
 

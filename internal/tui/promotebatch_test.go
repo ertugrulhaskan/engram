@@ -231,6 +231,7 @@ func TestBatchIncludesFilterHiddenMarks(t *testing.T) {
 	}
 
 	tm, _ := m.actionPromoteBatch()
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if len(got.batchItems) != 1 || got.batchItems[0].path != hidden.Path {
 		t.Errorf("filter-hidden mark was dropped: %+v", got.batchItems)
@@ -379,6 +380,7 @@ func TestPromoteModesAreMutuallyExclusive(t *testing.T) {
 	m.marks = map[string]bool{m.memories[0].Path: true}
 	m.promotePath, m.promoteTitle = "/stale/single.md", "stale"
 	tm, _ := m.actionPromoteBatch()
+	tm = settleKeys(tm)
 	got := tm.(Model)
 	if got.promotePath != "" || got.promoteTitle != "" {
 		t.Errorf("batch entry left single state live: path=%q title=%q", got.promotePath, got.promoteTitle)
@@ -391,6 +393,7 @@ func TestPromoteModesAreMutuallyExclusive(t *testing.T) {
 	m2 := ready(t)
 	m2.batchItems = batchFixture()
 	tm2, _ := m2.actionPromote()
+	tm2 = settleKeys(tm2)
 	if n := len(tm2.(Model).batchItems); n != 0 {
 		t.Errorf("single promote inherited %d stale batch items", n)
 	}
@@ -439,6 +442,7 @@ func TestPromoteHonoursMarksWhenAFilterHidesEveryRow(t *testing.T) {
 	}
 
 	tm, _ := m.actionPromote()
+	tm = settleKeys(tm)
 	if got := tm.(Model).mode; got != modePromoteScope {
 		t.Errorf("mode = %v, want modePromoteScope — P was a no-op on a marked batch because a filter hid every row", got)
 	}

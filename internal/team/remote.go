@@ -3,6 +3,7 @@ package team
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -38,7 +39,15 @@ func NormalizeRemote(raw string) (string, error) {
 			host, path = rest[:j], rest[j+1:]
 		}
 		host = stripUserinfo(host)
-		if j := strings.Index(host, ":"); j >= 0 { // strip :port
+		if strings.HasPrefix(host, "[") {
+			// [IPv6 literal][:port]: the address is inside the brackets, and its
+			// own colons are not a port separator.
+			end := strings.Index(host, "]")
+			if end < 0 {
+				return "", fmt.Errorf("unrecognized remote URL: %q", raw)
+			}
+			host = canonicalIP(host[1:end])
+		} else if j := strings.Index(host, ":"); j >= 0 { // strip :port
 			host = host[:j]
 		}
 	} else if strings.Contains(s, ":") {
@@ -60,11 +69,20 @@ func NormalizeRemote(raw string) (string, error) {
 				hostPath = s[at+1:]
 			}
 		}
-		j := strings.Index(hostPath, ":")
-		if j < 0 {
-			return "", fmt.Errorf("unrecognized remote URL: %q", raw)
+		if strings.HasPrefix(hostPath, "[") {
+			// [IPv6 literal]:path, as git reads it.
+			end := strings.Index(hostPath, "]:")
+			if end < 0 {
+				return "", fmt.Errorf("unrecognized remote URL: %q", raw)
+			}
+			host, path = canonicalIP(hostPath[1:end]), hostPath[end+2:]
+		} else {
+			j := strings.Index(hostPath, ":")
+			if j < 0 {
+				return "", fmt.Errorf("unrecognized remote URL: %q", raw)
+			}
+			host, path = hostPath[:j], hostPath[j+1:]
 		}
-		host, path = hostPath[:j], hostPath[j+1:]
 	} else {
 		return "", fmt.Errorf("unrecognized remote URL: %q", raw)
 	}
@@ -125,6 +143,17 @@ func NormalizeRemote(raw string) (string, error) {
 		return "", fmt.Errorf("%w: %q is engram's alias-key namespace — rename the ssh alias", ErrReservedHost, host)
 	}
 	return host + "/" + path, nil
+}
+
+// canonicalIP spells an IPv6 literal one way (::1, never 0:0:0:0:0:0:0:1), so
+// two clones that write the same address differently share one key. A zone
+// (%eth0) names a local interface, which differs between machines, so it is
+// dropped. A host that doesn't parse is left as written.
+func canonicalIP(host string) string {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.WithZone("").String()
+	}
+	return host
 }
 
 // stripUserinfo drops a leading "user@" (or "user:pass@") from a host segment.

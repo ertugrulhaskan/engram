@@ -803,8 +803,10 @@ presence (no orphan chip).
   the recorded base) rewrites a local file; an `ahead` or `conflict` (or any anchor-less
   `unknown`) is left untouched. Matching is by `id`, not filename. A local copy with no
   `id` (placed from a store file committed with plain git) can only be matched by content:
-  identical shared content at the same filename is up to date, also after a promote has
-  adopted the store copy; anything else is a conflict.
+  identical shared content at the same filename is up to date. Once a promote has adopted
+  the store copy (stamped it with an `id`), pull adds that `engram:` block to the local
+  copy (anchored to the shared content both hold; nothing else in the file changes), so it
+  matches by `id` from then on. Anything else is a conflict.
 - **Promote never overwrites someone else's file.** A store file at the destination with a
   different `id` is refused; one with no `id` is refused unless its shared content matches
   the memory being promoted, which adopts it.
@@ -876,7 +878,8 @@ engram/
             help.go          # ? help overlay: keybinding cheat-sheet + about footer; the key list scrolls when the frame is too short for it, never starting on a group's blank line (helpOffSeparator, helpEndTop)
             teamactions.go   # >promote / >pull / >withdraw / >resolve / >init dispatchers + teamBlocked gate (git on PATH, no disconnect in flight)
             disconnect.go    # >disconnect: confirm modal (store URL, kept count) + background disconnect command
-            alias.go         # >alias: actionAlias / clearAlias (persist projectAliases via config.Update, the one write path) + projectKey adapter over team.ResolveKey
+            alias.go         # >alias: actionAlias / finishAlias / clearAlias (persist projectAliases via config.Update, the one write path)
+            keys.go          # project keys for promote and >alias, resolved by git off the UI thread: keyRequest → keysResolvedMsg, latest request only, never over another open view
             promote.go       # >promote: team scope picker modal + background promote command
             promotebatch.go  # >promote over a marked set: each memory's own project key, one commit
             marks.go         # the marked set: `a` toggles every memory in the list (the type filter is the selection)

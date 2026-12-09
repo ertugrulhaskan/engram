@@ -154,3 +154,23 @@ func TestIndexDriftAndReconcile(t *testing.T) {
 		t.Errorf("still drifting after reconcile: un=%v dang=%v", un, dang)
 	}
 }
+
+// An index that exists but is empty or blank starts like a missing one: the
+// header, then the bullet, with no leading blank line.
+func TestUpsertIndexOnEmptyIndexWritesHeader(t *testing.T) {
+	for name, body := range map[string]string{"empty": "", "blank": "\n  \n"} {
+		t.Run(name, func(t *testing.T) {
+			memDir := memDirWith(t, map[string]string{"one.md": "# One\n\nhook one\n"})
+			if err := os.WriteFile(filepath.Join(memDir, IndexFile), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := UpsertIndex(memDir, "one.md"); err != nil {
+				t.Fatal(err)
+			}
+			want := indexHeader + "\n\n- [One](one.md) — hook one\n"
+			if got := readIndex(t, memDir); got != want {
+				t.Errorf("index =\n%q\nwant\n%q", got, want)
+			}
+		})
+	}
+}

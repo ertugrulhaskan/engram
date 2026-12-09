@@ -56,10 +56,19 @@ func (m Model) actionPromote() (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	key, state := team.ResolveKey(it.ProjectDir, m.aliases[it.MemDir]) // "" when the project has neither a remote nor an alias
-	m.disarmBatch()                                                    // this promote is the cursor row, not a leftover batch
-	m.promotePath = it.Path
-	m.promoteTitle = it.Title
+	m.setStatus("checking the project's git remote…") // no timer: it stays until git answers (applyKeys clears it); set first, so the request remembers it
+	cmd := m.requestKeys(keyRequest{kind: keyPromote, items: []keySource{{
+		path: it.Path, title: it.Title, dir: it.ProjectDir, memDir: it.MemDir, alias: m.aliases[it.MemDir],
+	}}})
+	return m, cmd
+}
+
+// openPromoteScope opens the scope picker for one memory once git has named
+// its project key ("" when the project has neither a remote nor an alias).
+func (m Model) openPromoteScope(src keySource, key string, state team.RemoteState) (tea.Model, tea.Cmd) {
+	m.disarmBatch() // this promote is the cursor row, not a leftover batch
+	m.promotePath = src.path
+	m.promoteTitle = src.title
 	m.promoteKey = key
 	m.promoteState = state
 	m.promoteCursor = 0

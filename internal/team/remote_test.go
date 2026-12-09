@@ -32,6 +32,11 @@ func TestNormalizeRemote(t *testing.T) {
 		{"surrounding whitespace", "  https://github.com/acme/app.git  ", "github.com/acme/app"},
 		{"dot segment dropped", "ssh://git@host/srv/git/./app.git", "host/srv/git/app"},
 		{"doubled slash collapses", "https://github.com/acme//app.git", "github.com/acme/app"},
+		{"ssh ipv6 with port", "ssh://git@[::1]:2222/acme/app.git", "::1/acme/app"},
+		{"https ipv6", "https://[fd00::5]/acme/app", "fd00::5/acme/app"},
+		{"scp ipv6", "git@[fd00::5]:acme/app.git", "fd00::5/acme/app"},
+		{"ipv6 spelled long", "ssh://git@[0:0:0:0:0:0:0:1]/acme/app", "::1/acme/app"},
+		{"ipv6 zone dropped", "ssh://git@[fe80::1%eth0]/acme/app", "fe80::1/acme/app"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,8 +56,10 @@ func TestNormalizeRemoteErrors(t *testing.T) {
 		"",
 		"   ",
 		"not-a-url",
-		"https://github.com/", // no path
-		"https://github.com",  // no path
+		"https://github.com/",     // no path
+		"https://github.com",      // no path
+		"ssh://git@[::1/acme/app", // unclosed IPv6 bracket
+		"git@[::1/acme/app",       // unclosed IPv6 bracket, scp form
 	} {
 		if got, err := NormalizeRemote(in); err == nil {
 			t.Errorf("NormalizeRemote(%q) = %q, want error", in, got)

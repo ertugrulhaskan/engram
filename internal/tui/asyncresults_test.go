@@ -355,12 +355,14 @@ func TestLateBatchScanResultLeavesTheNextBatchAlone(t *testing.T) {
 
 	// Batch 1: scope picked, its scan is in flight. The marks stay set.
 	next, _ := m.actionPromoteBatch()
+	next = settleKeys(next)
 	m = next.(Model)
 	scanned := m.batchGen
 	m.mode = modeNormal
 
 	// The user presses P again: batch 2's scope picker opens.
 	next, _ = m.actionPromoteBatch()
+	next = settleKeys(next)
 	m = next.(Model)
 	if m.mode != modePromoteScope || len(m.batchItems) != 1 {
 		t.Fatalf("setup: second batch not armed (mode=%v items=%d)", m.mode, len(m.batchItems))
@@ -384,6 +386,7 @@ func TestCancelledBatchScanResultDoesNothing(t *testing.T) {
 	m.marks = map[string]bool{sampleMemories()[0].Path: true}
 
 	next, _ := m.actionPromoteBatch()
+	next = settleKeys(next)
 	m = next.(Model)
 	scanned := m.batchGen
 	items := m.batchItems

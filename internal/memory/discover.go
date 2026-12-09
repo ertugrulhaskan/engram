@@ -109,7 +109,10 @@ func Discover(root string) ([]Memory, error) {
 		if mems[i].Project.Name != mems[j].Project.Name {
 			return mems[i].Project.Name < mems[j].Project.Name
 		}
-		return mems[i].Title < mems[j].Title
+		if mems[i].Title != mems[j].Title {
+			return mems[i].Title < mems[j].Title
+		}
+		return mems[i].Path < mems[j].Path // total order: equal names and titles never swap
 	})
 	return mems, nil
 }

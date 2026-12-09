@@ -200,13 +200,15 @@ func (m Model) memoryItems() []Item {
 
 	items := make([]Item, 0, len(sub))
 	colorFor := t.groupColorer()
+	labels := projectLabels(m.memories)
 	for _, mm := range sub {
 		key := groupKeyOf(mm, m.groupBy)
-		label, color := mm.Project.Name, colorFor(key)
+		project := labels[mm.Project.MemoryDir]
+		label, color := project, colorFor(key)
 		right := ""
 		if byType {
 			label, color = typeLabel(mm.Type), t.typeColor(mm.Type)
-			right = "· " + mm.Project.Name
+			right = "· " + project
 		}
 		state := m.syncStates[mm.Path]
 		word, syncColor := t.syncBadge(state) // "" for personal/unshared rows
@@ -283,7 +285,55 @@ func groupKeyOf(mm memory.Memory, by groupMode) string {
 	if by == groupType {
 		return string(mm.Type)
 	}
-	return mm.Project.Name
+	// The name sorts the groups; the memory dir keeps two projects that share a
+	// folder name (~/work/app and ~/personal/app) apart.
+	return mm.Project.Name + "\x00" + mm.Project.MemoryDir
+}
+
+// projectLabels gives each project's memory dir its group label: the folder
+// name, or parent/name when another project shares that name, so two
+// same-named groups never read as one.
+func projectLabels(mems []memory.Memory) map[string]string {
+	dirs := map[string]map[string]bool{} // name -> memory dirs
+	for _, mm := range mems {
+		if dirs[mm.Project.Name] == nil {
+			dirs[mm.Project.Name] = map[string]bool{}
+		}
+		dirs[mm.Project.Name][mm.Project.MemoryDir] = true
+	}
+	labels := map[string]string{}
+	for _, mm := range mems {
+		label := mm.Project.Name
+		if len(dirs[mm.Project.Name]) > 1 {
+			if parent := filepath.Base(filepath.Dir(mm.Project.Dir)); parent != "." && parent != string(filepath.Separator) {
+				label = parent + "/" + mm.Project.Name
+			}
+		}
+		labels[mm.Project.MemoryDir] = label
+	}
+	// parent/name can still collide (~/a/work/app and ~/b/work/app): those
+	// fall back to the whole project path, which is unique.
+	seen := map[string]int{}
+	for _, l := range labels {
+		seen[l]++
+	}
+	for _, mm := range mems {
+		if l := labels[mm.Project.MemoryDir]; seen[l] > 1 && mm.Project.Dir != "" {
+			labels[mm.Project.MemoryDir] = mm.Project.Dir
+		}
+	}
+	// Two memory dirs can decode to one best-effort project dir; then only the
+	// memory dir's own folder name tells them apart.
+	seen = map[string]int{}
+	for _, l := range labels {
+		seen[l]++
+	}
+	for _, mm := range mems {
+		if l := labels[mm.Project.MemoryDir]; seen[l] > 1 {
+			labels[mm.Project.MemoryDir] = l + " (" + filepath.Base(filepath.Dir(mm.Project.MemoryDir)) + ")"
+		}
+	}
+	return labels
 }
 
 func sortForGroup(mems []memory.Memory, by groupMode) {

@@ -64,6 +64,11 @@ func UpsertIndex(memDir, file string) error {
 		}
 		return err
 	}
+	// An empty (or blank) index gets the same start as a missing one, not a
+	// leading blank line and no header.
+	if strings.TrimSpace(string(data)) == "" {
+		return writeIndexFile(path, []byte(indexHeader+"\n\n"+newLine+"\n"))
+	}
 
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 	lastBullet := -1

@@ -949,22 +949,38 @@ func TestPullUnstampedStoreFileIsUpToDate(t *testing.T) {
 
 	// Someone adopts the file (a promote stamps it with an id): the earlier,
 	// unstamped local copy holds the same content, so it is still up to date.
-	adopted := "---\nengram:\n    id: ID-ADOPT\n    scope: team\n    project: github.com/acme/app\n---\n" + plain
+	anchor, err := memory.ContentDigest(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted := "---\nengram:\n    id: ID-ADOPT\n    scope: team\n    project: github.com/acme/app\n    syncedHash: " + anchor + "\n---\n" + plain
 	if err := os.WriteFile(matePath, []byte(adopted), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitT(t, mate, "commit", "-am", "adopt notes")
 	gitT(t, mate, "push")
-	if res, err := pull(targets); err != nil || res.UpToDate != 1 || res.Conflicts != 0 {
-		t.Errorf("pull after adoption = %+v err=%v, want UpToDate=1 Conflicts=0", res, err)
+	// It takes the adopted copy, so the local file carries the id from now on.
+	if res, err := pull(targets); err != nil || res.Updated != 1 || res.Conflicts != 0 {
+		t.Errorf("pull after adoption = %+v err=%v, want Updated=1 Conflicts=0", res, err)
+	}
+	got, _ := os.ReadFile(filepath.Join(localMem, "notes.md"))
+	if lm, ok, _ := memory.ReadEngram(string(got)); !ok || lm.ID != "ID-ADOPT" || lm.SyncedHash != anchor {
+		t.Errorf("the local copy was not linked to the adopted id and anchor:\n%s", got)
+	}
+	if !strings.HasSuffix(string(got), plain) {
+		t.Errorf("linking changed more than the engram block:\n%s", got)
+	}
+	if res, err := pull(targets); err != nil || res.UpToDate != 1 || res.Conflicts != 0 || res.Updated != 0 {
+		t.Errorf("pull after linking = %+v err=%v, want UpToDate=1", res, err)
 	}
 
+	// A local edit of the linked copy is now ahead of the store: left alone.
 	local := filepath.Join(localMem, "notes.md")
-	if err := os.WriteFile(local, []byte(plain+"\nlocal edit\n"), 0o644); err != nil {
+	if err := os.WriteFile(local, append(got, []byte("\nlocal edit\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := pull(targets); err != nil || res.Conflicts != 1 {
-		t.Errorf("pull after local edit = %+v err=%v, want Conflicts=1", res, err)
+	if res, err := pull(targets); err != nil || res.Ahead != 1 {
+		t.Errorf("pull after local edit = %+v err=%v, want Ahead=1", res, err)
 	}
 	if got, _ := os.ReadFile(local); !strings.Contains(string(got), "local edit") {
 		t.Error("pull overwrote the local edit")

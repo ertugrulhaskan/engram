@@ -23,28 +23,33 @@ type batchItem struct {
 // a filter typed after marking hides rows, and silently dropping those marks
 // would promote less than the user marked without ever saying so.
 func (m Model) actionPromoteBatch() (tea.Model, tea.Cmd) {
-	// Marked memories cluster into far fewer projects than there are marks —
-	// `t` then `a` marks a whole type, which is typically one project's worth
-	// several times over. projectKey shells out to git, and this runs on the
-	// Bubble Tea event loop, so resolving per memory would stall the UI for one
-	// process per mark. Resolve per project instead and reuse it — per memory
-	// dir, the project's stable identity, since two memory dirs can decode to
-	// one best-effort project dir and would otherwise share one key.
-	keys := make(map[string]string, 8)
-	items := make([]batchItem, 0, len(m.marks))
+	var srcs []keySource
 	for _, mm := range m.memories {
-		if !m.marks[mm.Path] {
-			continue
+		if m.marks[mm.Path] {
+			srcs = append(srcs, keySource{path: mm.Path, title: mm.Title, dir: mm.Project.Dir,
+				memDir: mm.Project.MemoryDir, alias: m.aliases[mm.Project.MemoryDir]})
 		}
-		key, seen := keys[mm.Project.MemoryDir]
-		if !seen {
-			key = m.projectKey(mm.Project.Dir, mm.Project.MemoryDir) // "" when the project has neither a remote nor an alias
-			keys[mm.Project.MemoryDir] = key
+	}
+	if len(srcs) == 0 {
+		return m, m.setStatus("nothing marked is promotable")
+	}
+	m.setStatus("checking the projects' git remotes…") // no timer: it stays until git answers (applyKeys clears it); set first, so the request remembers it
+	cmd := m.requestKeys(keyRequest{kind: keyBatch, items: srcs})
+	return m, cmd
+}
+
+// openBatchScope opens the scope picker for the marked set once git has named
+// each memory's project key (keys is parallel to srcs). A memory unmarked while
+// git ran is left out — esc meanwhile cancels the batch rather than reviving it.
+func (m Model) openBatchScope(srcs []keySource, keys []string) (tea.Model, tea.Cmd) {
+	items := make([]batchItem, 0, len(srcs))
+	for i, s := range srcs {
+		if m.marks[s.path] {
+			items = append(items, batchItem{path: s.path, title: s.title, key: keys[i]})
 		}
-		items = append(items, batchItem{path: mm.Path, title: mm.Title, key: key})
 	}
 	if len(items) == 0 {
-		return m, m.setStatus("nothing marked is promotable")
+		return m, m.setCancel("promote cancelled — nothing is marked any more")
 	}
 	m.batchItems = items
 	m.batchGen++

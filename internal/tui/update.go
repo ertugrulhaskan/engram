@@ -199,6 +199,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				overrodeSuffix(msg.overrode)+skippedSuffix(msg.skipped)), reloadCmd())
 		}
 
+	case keysResolvedMsg:
+		// git has named the project keys a promote or >alias asked for.
+		return m.applyKeys(msg)
+
 	case pullPlanMsg:
 		// The background PullPlan accounting is in — open the confirm (or say
 		// why there is nothing to confirm).

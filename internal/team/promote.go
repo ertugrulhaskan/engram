@@ -272,7 +272,7 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		dm, ok, rerr := memory.ReadEngram(string(cur))
 		if rerr != nil {
 			// Unparseable frontmatter may still hide an id: never adopt it.
-			return p, fmt.Errorf("can't read the team store's copy of %s: %v", rel, rerr)
+			return p, fmt.Errorf("can't read the team store's copy of %s (%v) — fix or remove it in the team store, or save yours under another name", rel, rerr)
 		}
 		if ok && dm.ID != "" && dm.ID != id {
 			return p, fmt.Errorf("a different memory is already promoted as %s — rename this one first", rel)
@@ -285,7 +285,7 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		if !ok || dm.ID == "" {
 			curDigest, err := memory.ContentDigest(string(cur))
 			if err != nil {
-				return p, fmt.Errorf("can't read the team store's copy of %s: %v", rel, err)
+				return p, fmt.Errorf("can't read the team store's copy of %s (%v) — fix or remove it in the team store, or save yours under another name", rel, err)
 			}
 			if curDigest != digest {
 				return p, fmt.Errorf("%s in the team store was added or changed outside engram and has different content — save yours under another name", rel)

@@ -236,7 +236,31 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 				// This local copy is the memory's one file here, so a second
 				// store name for the same id is not placed beside it.
 				claim(memDir, meta.ID)
-				res.UpToDate++
+				if meta.ID == "" {
+					res.UpToDate++ // still unstamped on both sides: nothing to link
+					return
+				}
+				// The store copy has since been adopted (a promote stamped it).
+				// Link the local copy: add the store's engram block, anchored to
+				// the shared content both sides hold, so it matches by id like any
+				// shared memory from now on. Only the engram block is written —
+				// Claude's fields and the body stay byte for byte. Left
+				// unstamped, it read as up to date while its own promote minted a
+				// new id and was refused as a different memory.
+				// The stamp is computed in the plan too, so a file it can't be
+				// written into reads as a conflict in the confirm as well as after.
+				stamped, ok := linkStamp(dest, teamRaw, meta)
+				if !ok {
+					res.Conflicts++
+					return
+				}
+				if write {
+					if err := os.WriteFile(dest, []byte(stamped), 0o644); err != nil {
+						return // best-effort: leave it for the next pull
+					}
+					touched[memDir] = true
+				}
+				res.Updated++
 				return
 			}
 			res.Conflicts++
@@ -493,6 +517,23 @@ func unstampedMatch(dest string, teamRaw []byte) bool {
 	}
 	b, err := memory.ContentDigest(string(teamRaw))
 	return err == nil && a == b
+}
+
+// linkStamp returns the local file at dest with the adopted store copy's engram
+// block added, anchored to the shared content both sides hold. Only the engram
+// block changes; ok is false when the file can't be read or stamped.
+func linkStamp(dest string, teamRaw []byte, meta memory.EngramMeta) (string, bool) {
+	cur, err := os.ReadFile(dest)
+	if err != nil {
+		return "", false
+	}
+	anchor, err := memory.ContentDigest(string(teamRaw))
+	if err != nil {
+		return "", false
+	}
+	meta.SyncedHash = anchor
+	stamped, err := memory.WriteEngram(string(cur), meta)
+	return stamped, err == nil
 }
 
 // indexByID maps engram.id -> file path for the memory files in dir.
