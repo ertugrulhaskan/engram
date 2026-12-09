@@ -72,23 +72,3 @@ updates:
     # release. A failure in either still lands after GoReleaser has created the GitHub
     # Release, the half-published state verify-tap-token.sh exists to prevent, so read
     # goreleaser-action's release notes before merging a major bump of it.
-
-  # Tailwind, used only to build www/css/styles.css. It never reaches a user's machine:
-  # the built CSS is committed and Cloudflare Pages runs no build step. Lowest stakes of
-  # the three, kept because the built file is a public artifact.
-  #
-  # Expect these pull requests to fail CI, and read that as the system working. A bump
-  # changes package-lock.json but cannot regenerate the committed stylesheet, so the
-  # `site` job in ci.yml reports it as stale. Run `npm run build:css` and commit the
-  # result into the same pull request; that is the step there is no other way to catch,
-  # since Pages has no build step and would just keep serving the old file.
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 2
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      tailwind:
-        patterns: ["*"]

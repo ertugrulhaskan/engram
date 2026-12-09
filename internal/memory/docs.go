@@ -50,17 +50,16 @@ var DocsCaps source.Caps
 // engram, so DocFile carries no frontmatter — just enough to display and to
 // launch an assistant in the right place.
 type DocFile struct {
-	Path        string
-	Title       string // the file's own basename, e.g. "CLAUDE.md" or "MEMORY.md"
-	Body        string // file contents (markdown); for rule-dir files, the body with its frontmatter split off
-	Detail      string // rule-dir files only: one-line scoping note from the frontmatter ("applies to src/**"); "" otherwise
-	Kind        DocKind
-	Provider    DocProvider
-	Scope       string // "global" or the project name
-	ProjectName string // "" for global
-	ProjectDir  string // decoded project dir; "" for global or unresolved
-	MemoryDir   string // the project's memory dir; "" for global
-	Modified    time.Time
+	Path       string
+	Title      string // the file's own basename, e.g. "CLAUDE.md" or "MEMORY.md"
+	Body       string // file contents (markdown); for rule-dir files, the body with its frontmatter split off
+	Detail     string // rule-dir files only: one-line scoping note from the frontmatter ("applies to src/**"); "" otherwise
+	Kind       DocKind
+	Provider   DocProvider
+	Scope      string // "global" or the project name
+	ProjectDir string // decoded project dir; "" for global or unresolved
+	MemoryDir  string // the project's memory dir; "" for global
+	Modified   time.Time
 }
 
 // ruleFile is one instruction file engram surfaces read-only, at a fixed path
@@ -123,10 +122,24 @@ var projectRuleDirs = []ruleDir{
 // stable). A missing or unreadable directory yields nil. Both DiscoverDocs and
 // DocsSignature enumerate through here — the shared path is what makes a file
 // impossible to surface without also fingerprinting.
+//
+// The rule directory itself may be a symlink (rules shared from a dotfiles or a
+// team checkout). WalkDir hands a symlinked root to the callback as a file and
+// descends nowhere, so the link is resolved first and each file is reported
+// under the project's own path, which opens the same file. Links to
+// directories further down are still not followed.
 func ruleDirFiles(projDir string, rd ruleDir) []string {
 	var out []string
 	root := filepath.Join(projDir, rd.dir)
-	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	walkRoot := root
+	if fi, err := os.Lstat(root); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		resolved, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil // a dangling link — nothing to list
+		}
+		walkRoot = resolved
+	}
+	_ = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
 				return fs.SkipDir // unreadable subdir — keep the rest
@@ -134,7 +147,9 @@ func ruleDirFiles(projDir string, rd ruleDir) []string {
 			return nil // missing dir or unreadable entry — nothing to list
 		}
 		if !d.IsDir() && strings.HasSuffix(d.Name(), rd.suffix) {
-			out = append(out, path)
+			if rel, err := filepath.Rel(walkRoot, path); err == nil {
+				out = append(out, filepath.Join(root, rel))
+			}
 		}
 		return nil
 	})
@@ -253,8 +268,8 @@ func claudeLayout(root string) (home, claudeHome, projectsRoot string, err error
 // scanRootProjects). Those have no memory directory, so they contribute
 // instruction files only — no MEMORY.md row.
 //
-// A global doc belongs to no project, so it carries empty ProjectName,
-// ProjectDir and MemoryDir — the same shape ~/.claude/CLAUDE.md has always had.
+// A global doc belongs to no project, so it carries empty ProjectDir and
+// MemoryDir — the same shape ~/.claude/CLAUDE.md has always had.
 // The TUI already reads that as "no project to open" (assistantContext returns
 // claudeHome() when both dirs are empty), so an @ handoff launches in ~/.claude
 // rather than pointing at someone else's repo.
@@ -265,13 +280,13 @@ func DiscoverDocs(root string, scanRoots []string) ([]DocFile, error) {
 	}
 
 	var docs []DocFile
-	read := func(path, title string, kind DocKind, prov DocProvider, scope, projName, projDir, memDir string) *DocFile {
+	read := func(path, title string, kind DocKind, prov DocProvider, scope, projDir, memDir string) *DocFile {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			return nil
 		}
 		d := DocFile{Path: path, Title: title, Body: string(body), Kind: kind, Provider: prov,
-			Scope: scope, ProjectName: projName, ProjectDir: projDir, MemoryDir: memDir}
+			Scope: scope, ProjectDir: projDir, MemoryDir: memDir}
 		if info, err := os.Stat(path); err == nil {
 			d.Modified = info.ModTime()
 		}
@@ -279,15 +294,15 @@ func DiscoverDocs(root string, scanRoots []string) ([]DocFile, error) {
 		return &docs[len(docs)-1]
 	}
 
-	read(filepath.Join(claudeHome, "CLAUDE.md"), "CLAUDE.md", DocRules, ProviderClaude, "global", "", "", "")
+	read(filepath.Join(claudeHome, "CLAUDE.md"), "CLAUDE.md", DocRules, ProviderClaude, "global", "", "")
 	for _, rf := range globalRuleFiles {
-		read(filepath.Join(home, rf.rel), rf.title, DocRules, rf.provider, "global", "", "", "")
+		read(filepath.Join(home, rf.rel), rf.title, DocRules, rf.provider, "global", "", "")
 	}
 
 	err = allProjects(projectsRoot, scanRoots, func(p projectEntry) {
 		if pathExists(p.Dir) {
 			for _, rf := range projectRuleFiles {
-				read(filepath.Join(p.Dir, rf.rel), rf.title, DocRules, rf.provider, p.Name, p.Name, p.Dir, p.MemoryDir)
+				read(filepath.Join(p.Dir, rf.rel), rf.title, DocRules, rf.provider, p.Name, p.Dir, p.MemoryDir)
 			}
 			// Rule-dir files carry frontmatter (globs / applyTo / description),
 			// so their body is split from it — the preview renders the markdown
@@ -296,7 +311,7 @@ func DiscoverDocs(root string, scanRoots []string) ([]DocFile, error) {
 			// right here and never held.
 			for _, rd := range projectRuleDirs {
 				for _, path := range ruleDirFiles(p.Dir, rd) {
-					d := read(path, filepath.Base(path), DocRules, rd.provider, p.Name, p.Name, p.Dir, p.MemoryDir)
+					d := read(path, filepath.Base(path), DocRules, rd.provider, p.Name, p.Dir, p.MemoryDir)
 					if d == nil {
 						continue // unreadable — skipped, same as every other doc
 					}
@@ -311,7 +326,7 @@ func DiscoverDocs(root string, scanRoots []string) ([]DocFile, error) {
 		// "MEMORY.md") is the *relative* path "MEMORY.md", which would read
 		// whatever happens to sit in the working directory.
 		if p.MemoryDir != "" {
-			read(filepath.Join(p.MemoryDir, "MEMORY.md"), "MEMORY.md", DocIndex, ProviderClaude, p.Name, p.Name, p.Dir, p.MemoryDir)
+			read(filepath.Join(p.MemoryDir, "MEMORY.md"), "MEMORY.md", DocIndex, ProviderClaude, p.Name, p.Dir, p.MemoryDir)
 		}
 	})
 	if err != nil && !os.IsNotExist(err) {

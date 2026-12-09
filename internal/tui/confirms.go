@@ -30,9 +30,14 @@ type pullPlanMsg struct {
 // to the status bar; a plan with real work opens the accounting dialog.
 func (m Model) applyPullPlan(msg pullPlanMsg) (tea.Model, tea.Cmd) {
 	if m.mode != modeNormal {
-		// The plan landed while another dialog was open — never stomp it. The
+		// The plan landed while another view was open — never stomp it. The
 		// plan is discarded; pressing p again replans against a fresh fetch.
-		return m, nil
+		// Say so: dropped in silence, "checking the team store…" was the last
+		// word and the pull looked as if it had hung.
+		if msg.err != nil {
+			return m, m.setDanger("pull: " + msg.err.Error())
+		}
+		return m, m.setCancel("pull check finished behind another view — press p again")
 	}
 	if msg.err != nil {
 		return m, m.setDanger("pull: " + msg.err.Error())
@@ -344,10 +349,17 @@ func (m Model) updateReconcileConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 			project = it.Context
 		}
 		added, removed, err := memory.ReconcileIndex(dir)
+		// A fresh drift check and a reload either way: a rebuild that stopped
+		// partway has still rewritten MEMORY.md, and the banner must not go on
+		// counting the lines it already fixed.
+		m.driftDir = ""
 		if err != nil {
-			return m, m.setDanger("index rebuild failed: " + err.Error())
+			why := "index rebuild failed: " + err.Error()
+			if added+removed > 0 {
+				why = fmt.Sprintf("index rebuild stopped after %d added · %d removed: %v", added, removed, err)
+			}
+			return m, tea.Batch(m.setDanger(why), reloadCmd())
 		}
-		m.driftDir = "" // force a fresh drift check after the rebuild
 		return m, tea.Batch(m.setStatus(reconcileToast(added, removed, project)), reloadCmd())
 	case "esc", "n", "ctrl+c":
 		m.mode = modeNormal

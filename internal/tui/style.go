@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/ertugrulhaskan/engram/internal/memory"
 )
@@ -306,20 +306,26 @@ func sanitizeRendered(s string) string {
 	return b.String()
 }
 
-// clip truncates s to at most w display columns (measuring wide runes
-// correctly), appending an ellipsis when it had to cut. Control characters are
-// stripped first — see sanitizeLine — which also keeps the width measurement
-// honest, since an escape sequence would otherwise be counted as printable
-// columns it never occupies.
+// clip truncates s to at most w display columns, appending an ellipsis when it
+// had to cut. Control characters are stripped first — see sanitizeLine — which
+// also keeps the width measurement honest, since an escape sequence would
+// otherwise be counted as printable columns it never occupies.
+//
+// Width here, and in every helper that pads or wraps, is ansi.StringWidth: the
+// grapheme-cluster ruler the painter (paintLine, overlay) and lipgloss use. A
+// per-rune measure disagrees with it on an emoji written with a variation
+// selector (⚠️ is one cell to it and two on screen), and a row padded by one
+// ruler and painted by the other came out a cell wide, with the last cell of
+// its right-hand column cut off.
 func clip(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
 	s = sanitizeLine(s)
-	if runewidth.StringWidth(s) <= w {
+	if ansi.StringWidth(s) <= w {
 		return s
 	}
-	return runewidth.Truncate(s, w, "…")
+	return ansi.Truncate(s, w, "…")
 }
 
 // padRight clips s to w display columns then right-pads to exactly w.
@@ -328,7 +334,7 @@ func padRight(s string, w int) string {
 		return ""
 	}
 	s = clip(s, w)
-	return s + spaces(w-runewidth.StringWidth(s))
+	return s + spaces(w-ansi.StringWidth(s))
 }
 
 // padLeft clips s to w display columns then left-pads to exactly w.
@@ -337,7 +343,7 @@ func padLeft(s string, w int) string {
 		return ""
 	}
 	s = clip(s, w)
-	return spaces(w-runewidth.StringWidth(s)) + s
+	return spaces(w-ansi.StringWidth(s)) + s
 }
 
 // padTo right-pads a possibly-styled string to width w (display columns).

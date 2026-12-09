@@ -38,7 +38,8 @@ func (m *Model) pruneMarks(mems []memory.Memory) int {
 		}
 	}
 	if len(m.marks) == 0 {
-		m.marks, m.batchItems = nil, nil
+		m.marks = nil
+		m.disarmBatch()
 	}
 	return dropped
 }

@@ -257,7 +257,7 @@ func TestAssistantContextFilesDocWithoutMemoryDir(t *testing.T) {
 	doc := memory.DocFile{
 		Path: filepath.Join(proj, "AGENTS.md"), Title: "AGENTS.md", Body: "# rules\n",
 		Kind: memory.DocRules, Provider: memory.ProviderAgents,
-		Scope: "widgets", ProjectName: "widgets", ProjectDir: proj,
+		Scope: "widgets", ProjectDir: proj,
 	}
 	m0, _ := New(sampleMemories(), nil, []memory.DocFile{doc}, config.Config{}).Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m := switchVia(m0, "/files").(Model)

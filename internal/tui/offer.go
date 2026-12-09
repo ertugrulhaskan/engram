@@ -7,7 +7,7 @@ import "github.com/ertugrulhaskan/engram/internal/team"
 // status bar (and later the preview sync strip), so the advertised key and the
 // key that actually works can never disagree.
 //
-// behind offers pull for both scopes — Pull reconciles an existing local copy
+// behind offers pull for both scopes — a pull reconciles an existing local copy
 // of a global memory too (see team/pull.go), so `p` is live everywhere behind
 // appears. ahead and missing offer promote (missing means re-promote puts it
 // back); conflict and unknown offer resolve. synced rows and personal rows

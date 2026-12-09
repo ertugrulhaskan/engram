@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Shared dialog anatomy (design spec 07): an opaque BgPane panel framed in the
@@ -112,14 +112,14 @@ func wrapPlain(s string, w int) []string {
 		if cur != "" {
 			cand = cur + " " + wd
 		}
-		if runewidth.StringWidth(cand) <= w {
+		if ansi.StringWidth(cand) <= w {
 			cur = cand
 			continue
 		}
 		if cur != "" {
 			lines = append(lines, cur)
 		}
-		if runewidth.StringWidth(wd) > w {
+		if ansi.StringWidth(wd) > w {
 			wd = clip(wd, w)
 		}
 		cur = wd

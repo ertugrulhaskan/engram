@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // genericRule names both assignment rules: the base64-shaped one in the rule
@@ -72,25 +73,129 @@ func identifierShaped(v string) bool {
 	}
 }
 
-// assignment finds key = value / key: value pairs, where the value runs to the
-// next whitespace or quote and is at least 6 characters (Abc123! is a real
-// password; plausibleSecretValue does the filtering, not the length). The rule table's assignment rule only accepts a
-// base64-shaped value of 12 or more characters, so a password with a symbol in
-// its first twelve characters, or under twelve long, matched nothing.
+// assignmentKey finds the key and separator of a key = value / key: value pair,
+// up to the quote that may open the value (captured, so the value can be read to
+// the quote that closes it). The value is read by assignedValue, not by this
+// pattern, on purpose: a pattern that also consumed the value matched leftmost
+// and without overlap, so an ordinary key swallowed a secret-named pair sitting
+// in its value ("Note: password=…", "Run: API_TOKEN=… ./start", a URL's
+// "https:" before "?password=…") and nothing ever looked inside it.
 //
 // Markdown emphasis around the key or the colon is allowed — "**Password:** x"
-// and "**Password**: x" are how memories often write a credential.
-var assignment = regexp.MustCompile(`([A-Za-z_][\w.-]*)[*_]{0,3}["']?\s*[:=][*_]{0,3}\s*["']?([^\s"'` + "`" + `*]{6,})`)
+// and "**Password**: x" are how memories often write a credential. So is a
+// code span around the value ("Password: `x`"): its backtick opens the value
+// the way a quote does.
+var assignmentKey = regexp.MustCompile("([A-Za-z_][\\w.-]*)[*_]{0,3}[\"']?\\s*[:=][*_]{0,3}\\s*([\"'`]?)")
+
+// assignedValueMin is the shortest value judged: Abc123! is a real password, so
+// plausibleSecretValue does the filtering, not the length. The rule table's
+// assignment rule only accepts a base64-shaped value of 12 or more characters,
+// so a password with a symbol in its first twelve characters, or under twelve
+// long, matched nothing there.
+//
+// assignedValueMax bounds how much of an unbroken run is read as one value. A
+// password is far shorter; the bound is what keeps a megabyte of wrapped base64
+// under a secret-named key from being re-read for every key found inside it.
+const (
+	assignedValueMin = 6
+	assignedValueMax = 512
+)
 
 // mixedSecretAssignment returns the first assignment whose key names a secret
 // and whose value reads as one, or "".
 func mixedSecretAssignment(s string) string {
-	for _, m := range assignment.FindAllStringSubmatch(s, -1) {
-		if keyNamesSecret(m[1]) && plausibleSecretValue(m[2]) {
-			return m[0]
+	for _, ix := range assignmentKey.FindAllStringSubmatchIndex(s, -1) {
+		key, quote := s[ix[2]:ix[3]], s[ix[4]:ix[5]]
+		if !keyNamesSecret(key) {
+			continue
+		}
+		// "pass" alone is also a plain word, and prose puts a code span after
+		// it ("second pass: `>pull`"). Measured on a tree of real notes, every
+		// code-span value this rule found under it was that. DB_PASS and
+		// "password" are not words, so a code span under those is still read.
+		if quote == "`" && strings.EqualFold(key, "pass") {
+			continue
+		}
+		rest := s[ix[1]:]
+		value := assignedValue(rest, quote)
+		if !secretValue(value) {
+			// A Unicode space other than the no-break space (Scan has made that
+			// one a plain space) may sit where a space was ("password:\u3000x").
+			// The key pattern skips ASCII spaces only, so the value above began
+			// with that space, and may be nothing else. Read again from the
+			// first character that is not a space. Second, so that what the
+			// first reading flags is never lost.
+			if past := strings.TrimLeftFunc(rest, unicode.IsSpace); past != rest {
+				// The quote that opens the value may come after that space too
+				// ("password:\u3000\"x\""): the key pattern never reached it,
+				// and read unquoted the value ended at it, empty.
+				q := quote
+				if q == "" && past != "" && strings.ContainsRune("\"'`", rune(past[0])) &&
+					(past[0] != '`' || !strings.EqualFold(key, "pass")) {
+					q, past = past[:1], past[1:]
+				}
+				value = assignedValue(past, q)
+			}
+		}
+		if secretValue(value) {
+			return s[ix[0]:ix[1]] + value
 		}
 	}
 	return ""
+}
+
+// secretValue reports whether an assigned value is long enough to judge and
+// reads as a secret. The length is in characters, as the pattern this replaced
+// counted it: in bytes, a zero-width space in front of "true" made it six long.
+func secretValue(value string) bool {
+	return utf8.RuneCountInString(value) >= assignedValueMin && plausibleSecretValue(value)
+}
+
+// assignedValue reads the value that starts rest. It runs to the next space,
+// tab or line break: the ASCII ones only, the set the pattern this replaced
+// ended a value at, plus the no-break space, which Scan turns into a space
+// before any rule runs. Any other Unicode space is part of the value, as it was
+// there. Ending at those too read "Password:\u3000x" as an empty value, and a
+// line the scan had always flagged went through clean.
+// A value opened by a quote or a backtick ends at that same
+// character, so the others and "*" can all be part of it ("P@ss*word1"); a
+// space still ends it first, so a quoted passphrase is judged on its first
+// word, as it always was (read whole, quoted prose with a digit in it would be
+// flagged). An unquoted
+// one ends at any quote or backtick, which there closes whatever span the pair
+// sits in (`password: string`), and loses the "*" around it, which is markdown
+// emphasis ("**Password: x**", "password: **required**"); a "*" inside it stays
+// (Hunter*2025x). Stopping
+// at the first of any of these, as the value used to, judged such a password on
+// the piece in front: too short to count, or letters only.
+func assignedValue(rest, quote string) string {
+	end, closed := len(rest), false
+	for i, r := range rest {
+		if i >= assignedValueMax || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' {
+			end = i
+			break
+		}
+		if quote != "" && string(r) == quote {
+			end, closed = i, true
+			break
+		}
+		if quote == "" && (r == '"' || r == '\'' || r == '`') {
+			end = i
+			break
+		}
+	}
+	if quote != "" && !closed {
+		// Never closed before the value ran out, so it is not a quoted value:
+		// read it as an unquoted one. Kept as it was, whatever trailed it
+		// ("config.apiKey**", `$TOKEN"`) became part of the value, and a
+		// reference stopped looking like one.
+		return assignedValue(rest, "")
+	}
+	value := rest[:end]
+	if quote == "" {
+		value = strings.Trim(value, "*")
+	}
+	return value
 }
 
 // keyNamesSecret reports whether an identifier names a secret: it contains a
@@ -170,7 +275,11 @@ func plausibleSecretValue(v string) bool {
 			letter = true
 		case unicode.IsDigit(r):
 			digit = true
-		case !strings.ContainsRune("_-./", r):
+		// A quote or backtick is not the symbol that makes a value a password.
+		// A quoted value is read to its closing quote, so it can hold the other
+		// quote, and in prose that is an apostrophe: credential: "Bachelor's
+		// Degree" would otherwise be letters plus a symbol.
+		case !strings.ContainsRune("_-./'\"`", r):
 			symbol = true
 		}
 	}

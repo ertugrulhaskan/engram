@@ -153,3 +153,44 @@ func TestWriteEngramKeepsTwoSpaceIndent(t *testing.T) {
 		t.Errorf("nested key reindented to 4 spaces:\n%s", out)
 	}
 }
+
+// The conflict editor's text must be the document WriteEngram would write.
+// With a "---" line inside a block scalar the line-based split ends the
+// frontmatter early, and what was left parsed as a valid, shorter mapping: the
+// text handed to the editor had the scalar's tail as body, and a resolution
+// saved from it wrote that back. ShareContent now refuses, as WriteEngram does.
+//
+// The digest does not refuse. It covers every byte of such a file either way,
+// and an error there reads as "differs" on every sync check and a conflict on
+// every pull, for a memory that syncs today.
+func TestShareContentRefusesAmbiguousDelimiter(t *testing.T) {
+	raw := "---\nname: deploy\ndescription: |-\n  Steps:\n  ---\n  done\nmetadata:\n  type: user\n---\n# Body\n\nkeep me\n"
+	if got, err := ShareContent(raw); err == nil {
+		t.Errorf("ShareContent returned a truncated document:\n%s", got)
+	}
+	whole, err := ContentDigest(raw)
+	if err != nil {
+		t.Fatalf("ContentDigest refused a file it has always hashed: %v", err)
+	}
+	for _, edit := range [][2]string{{"  done\n", "  finished\n"}, {"type: user", "type: project"}, {"keep me", "changed"}} {
+		edited := strings.Replace(raw, edit[0], edit[1], 1)
+		if got, err := ContentDigest(edited); err != nil || got == whole {
+			t.Errorf("digest after changing %q = %q, %v; want a different digest", edit[0], got, err)
+		}
+	}
+
+	// A block scalar with no such line still digests, with or without engram's
+	// block, and the block does not change the digest.
+	plain := "---\nname: m\ndescription: |-\n  line one\n  line two\n---\n# M\n\nbody\n"
+	want, err := ContentDigest(plain)
+	if err != nil {
+		t.Fatalf("ContentDigest refused a legit block scalar: %v", err)
+	}
+	stamped, err := WriteEngram(plain, EngramMeta{ID: "id", Scope: "team", Project: "global"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ContentDigest(stamped); err != nil || got != want {
+		t.Errorf("digest of the stamped copy = %q, %v; want %q", got, err, want)
+	}
+}

@@ -22,10 +22,10 @@ jobs:
     #
     # What this line cannot do: a tag runs the workflow file of the commit it
     # points at, so a tag on a commit that has dropped this line runs ungated.
-    # That takes write access to the repo. Closing it is a settings change as
-    # well: keep the tap token as a secret of the `release` environment, so a job
-    # that does not name the environment cannot read it. CONTRIBUTING.md
-    # ("Releasing") has the one-time setup.
+    # That takes write access to the repo. The tap token closes it: it is a secret of
+    # the `release` environment only (no repository-level copy), so a job that does
+    # not name the environment cannot read it. CONTRIBUTING.md ("Releasing") has
+    # the setup.
     environment: release
     steps:
       - name: Checkout

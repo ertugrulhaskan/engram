@@ -159,6 +159,19 @@ func (m *Model) selectByPath(path string) {
 	}
 }
 
+// rebuildRowsKeepingSelection rebuilds the list after a change of order or of
+// filter (g, t) and puts the cursor back on the memory it was on. rebuildRows
+// keeps the row number, which after a regroup is a different memory: the
+// preview and the next e, d or space then acted on one the user never picked.
+// When the memory is no longer listed the clamped row stands.
+func (m *Model) rebuildRowsKeepingSelection() {
+	prev, had := m.selected()
+	m.rebuildRows()
+	if had {
+		m.selectByPath(prev.Path)
+	}
+}
+
 // currentMemDir is the memory dir of the selected memory's project, or "" when
 // nothing is selected. It used to fall back to the first project in discovery
 // order, so "n" under a filter that matched nothing created the memory in an
@@ -241,7 +254,12 @@ func (m *Model) syncPreview() {
 	if body == "" {
 		body = it.Raw
 	}
-	body = stripFirstHeading(body)
+	// Only where that heading is the row's title, shown in the header above
+	// the body: a memory or a plan. A /files row is titled by its filename, so
+	// the file's own first heading appears nowhere else and has to stay.
+	if it.Kind == "memory" || it.Kind == "plan" {
+		body = stripFirstHeading(body)
+	}
 	// Strip terminal control characters before rendering: glamour passes an
 	// escape sequence embedded in its input straight through to the output, and
 	// /files previews files from repositories the user may only have cloned.

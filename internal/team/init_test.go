@@ -126,3 +126,47 @@ func TestInitTeamLeavesPopulatedRepo(t *testing.T) {
 		t.Error("scaffold ran on a populated repo (global/.gitkeep was created)")
 	}
 }
+
+// A step that fails after the clone must leave nothing behind, so the retry is
+// clean. That held for a directory init-team created, but an empty team
+// directory that already existed (one a disconnect or the user left) kept the
+// half-built clone, and every retry was refused as "already initialized".
+func TestInitTeamFailureLeavesAnExistingEmptyDirEmpty(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	for _, preexisting := range []bool{true, false} {
+		root := t.TempDir()
+		hermeticGitEnv(t, root)
+		bare := filepath.Join(root, "remote.git")
+		gitT(t, "", "init", "--bare", bare)
+		dir, err := Dir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preexisting {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// An empty identity: the scaffold commit fails, after the clone succeeded.
+		t.Setenv("GIT_AUTHOR_NAME", "")
+		t.Setenv("GIT_COMMITTER_NAME", "")
+		if err := InitTeam("file://" + bare); err == nil {
+			t.Fatalf("preexisting=%v: the scaffold commit should have failed", preexisting)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) > 0 {
+			t.Errorf("preexisting=%v: the failed init left %d entries in the team dir", preexisting, len(entries))
+		}
+		if _, err := os.Stat(dir); preexisting && err != nil {
+			t.Errorf("a team dir that already existed was removed: %v", err)
+		}
+
+		// With an identity, the retry goes through.
+		hermeticGitEnv(t, root)
+		if err := InitTeam("file://" + bare); err != nil {
+			t.Errorf("preexisting=%v: retry after a failed init: %v", preexisting, err)
+		}
+	}
+}

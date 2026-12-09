@@ -47,6 +47,7 @@ func (m Model) actionPromoteBatch() (tea.Model, tea.Cmd) {
 		return m, m.setStatus("nothing marked is promotable")
 	}
 	m.batchItems = items
+	m.batchGen++
 	// The scope picker serves both modes and tells them apart by whether a batch
 	// is set, so the two must never both be live: entering the batch clears the
 	// single-memory state, exactly as the single path clears the batch. All of
@@ -61,6 +62,14 @@ func (m Model) actionPromoteBatch() (tea.Model, tea.Cmd) {
 	}
 	m.mode = modePromoteScope
 	return m, nil
+}
+
+// disarmBatch drops the armed batch and makes it no longer current: a scan
+// already running for it returns a result stamped with the old generation, which
+// applyBatchScanResult then ignores instead of promoting what was cancelled.
+func (m *Model) disarmBatch() {
+	m.batchItems = nil
+	m.batchGen++
 }
 
 // anyKeyed reports whether at least one item has a project of its own to go to.
@@ -107,10 +116,12 @@ func resolvePlacements(items []batchItem, ownProjects bool) []batchItem {
 }
 
 // promoteItems converts the accepted set into the team package's batch input.
-func promoteItems(items []batchItem) []team.PromoteItem {
+// targets is every local project's key, for each item's clone dirs.
+func promoteItems(items []batchItem, targets []team.ProjectTarget) []team.PromoteItem {
 	out := make([]team.PromoteItem, 0, len(items))
 	for _, b := range items {
-		out = append(out, team.PromoteItem{Path: b.path, Placement: b.placement})
+		out = append(out, team.PromoteItem{Path: b.path, Placement: b.placement,
+			CloneDirs: cloneDirs(targets, b.placement)})
 	}
 	return out
 }
@@ -119,9 +130,10 @@ func promoteItems(items []batchItem) []team.PromoteItem {
 // travel with the result so the toast can report the whole act, not just its
 // success — a batch where two of five were declined is not "promoted".
 func (m Model) promoteBatchCmd(items []batchItem, skipped, overrode int) tea.Cmd {
-	payload := promoteItems(items)
-	n := len(payload)
+	projs := m.snapshotProjects()
+	n := len(items)
 	return func() tea.Msg {
+		payload := promoteItems(items, resolveTargets(projs)) // key lookups shell out to git: off the UI thread
 		pushed, err := team.PromoteBatch(payload)
 		return promoteFinishedMsg{pushed: pushed, count: n, skipped: skipped, overrode: overrode, err: err}
 	}
@@ -163,6 +175,15 @@ func overrodeSuffix(overrode int) string {
 		return ""
 	}
 	return " · " + pluralLine(overrode, "1 overridden", "%d overridden")
+}
+
+// flaggedSuffix carries the scan's finding into a promote's result line under
+// the warn policy, where no dialog asked about it.
+func flaggedSuffix(found string) string {
+	if found == "" {
+		return ""
+	}
+	return " · " + found
 }
 
 // skippedSuffix reports memories the user declined during the scan walk, so a

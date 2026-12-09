@@ -1,14 +1,16 @@
-// Package config persists engram's user settings (theme, editor) as JSON under
-// the XDG config directory. It contains no UI code.
+// Package config persists engram's user settings as JSON under the XDG config
+// directory: the theme, the editor command, the secret-scan policy, the extra
+// scan roots and the project aliases (see Config). It contains no UI code.
 //
 // An *absent* or *empty* file means defaults; an *unparseable* one does not. Read tells the
-// two apart (ErrUnparseable), because the file now carries placement decisions —
+// two apart (ErrUnparseable), because the file carries placement decisions —
 // projectAliases — and answering a file engram cannot read with defaults would
 // promote an aliased project's memories into global/ off a file it never saw.
-// Update is the one write path and refuses over a file that did not parse, so no
-// writer can replace the user's settings with defaults; Save is atomic, so no
-// writer can create the unparseable file in the first place. Write failures stay
-// non-fatal to the caller, which reports them.
+// Update is the one write path, and it never writes over a file that did not
+// parse, so no writer can replace the user's settings with defaults; the write
+// itself is atomic (see save), so no writer can create the unparseable file in
+// the first place. A write failure is returned, and stays
+// non-fatal to the caller, which reports it.
 package config
 
 import (
@@ -81,9 +83,15 @@ func (c Config) ScanPII() bool {
 // Dir returns engram's config directory: $XDG_CONFIG_HOME/engram, falling back
 // to ~/.config/engram. Other packages (e.g. internal/team) build their managed
 // paths under this directory.
+//
+// A relative $XDG_CONFIG_HOME is ignored, as the XDG Base Directory spec
+// requires ("If an implementation encounters a relative path in any of these
+// variables it should consider the path invalid and ignore it"). Joined as it
+// was, the config, its aliases and the team store clone all depended on the
+// directory engram happened to be started from.
 func Dir() (string, error) {
 	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
+	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
@@ -211,11 +219,11 @@ func appendUnknown(obj []byte, unknown map[string]json.RawMessage) ([]byte, erro
 			b.WriteByte(',')
 		}
 		b.WriteString("\n  ")
-		name, err := json.Marshal(k)
+		name, err := marshalPlain(k, "")
 		if err != nil {
 			return nil, err
 		}
-		b.Write(name)
+		b.Write(bytes.TrimSpace(name))
 		b.WriteString(": ")
 		var v bytes.Buffer
 		if err := json.Indent(&v, unknown[k], "  ", "  "); err != nil {
@@ -223,7 +231,22 @@ func appendUnknown(obj []byte, unknown map[string]json.RawMessage) ([]byte, erro
 		}
 		b.Write(v.Bytes())
 	}
-	b.WriteString("\n}")
+	b.WriteString("\n}\n")
+	return b.Bytes(), nil
+}
+
+// marshalPlain encodes v the way the config is written: indented, ending in a
+// newline, and with "&", "<" and ">" as themselves. json.Marshal escapes those
+// three for HTML (\u0026), which reads as corruption in a file people open and
+// edit by hand, and it ends without the newline every editor then adds back.
+func marshalPlain(v any, indent string) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", indent)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
 	return b.Bytes(), nil
 }
 
@@ -243,7 +266,10 @@ func knownKeys() map[string]bool {
 	return out
 }
 
-// Save writes the config, creating the directory if needed. The write is
+// save writes c, with unknown keys (see Update) merged back into the JSON,
+// creating the directory if needed. Update is its one caller, and reads the file
+// first, so save never runs over a file that could not be read or parsed. The
+// write is
 // atomic — a temp file beside it, then a rename — because os.WriteFile
 // truncates before it writes, and engram writes this file often: every 1/2/3
 // theme keypress and every >alias. Interrupted between the truncate and the
@@ -266,14 +292,6 @@ func knownKeys() map[string]bool {
 // *directory*, which os.WriteFile did not once the file existed. A read-only
 // config dir holding a writable config.json now fails to save rather than
 // saving non-atomically — the rarer situation, and the better failure.
-func Save(c Config) error {
-	// Keep keys Config has no field for, exactly as Update does — a Save after a
-	// Read must not be the one path that still drops them.
-	_, unknown, _ := readFile()
-	return save(c, unknown)
-}
-
-// save is Save with unknown keys (see Update) merged back into the written JSON.
 func save(c Config, unknown map[string]json.RawMessage) error {
 	p, err := Path()
 	if err != nil {
@@ -287,7 +305,7 @@ func save(c Config, unknown map[string]json.RawMessage) error {
 	// rename cannot cross filesystems.
 	p = resolveConfigPath(p)
 	dir := filepath.Dir(p)
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := marshalPlain(c, "  ")
 	if err != nil {
 		return err
 	}
@@ -327,7 +345,7 @@ func save(c Config, unknown map[string]json.RawMessage) error {
 	return os.Rename(tmp, p)
 }
 
-// openTarget is the mode Save's output should end up with, whether the config
+// openTarget is the mode save's output should end up with, whether the config
 // already exists, and the one refusal os.WriteFile gave for free. It opens the
 // target for writing — the access the old write asked for, without its
 // truncate — because a rename never opens the file it replaces: it needs write

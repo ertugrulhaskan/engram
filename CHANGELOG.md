@@ -10,19 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- **Visitors can withdraw analytics consent on the site.** A "Cookie settings" link in the
-  footer of the home, privacy and 404 pages re-opens the banner. Decline stops Google
-  Analytics at once (`ga-disable-G-V97M01VZNY`), deletes `_ga` and `_ga_*` on the host and
-  each parent domain, and does the same in other open tabs; Accept after a decline turns it
-  back on. The consent code moved from `main.js` to `www/js/consent.js`.
-- **The saved choice now expires after 6 months.** It is stored in `localStorage` as JSON
-  with its date; an older, unreadable or future-dated value, including the previous plain
-  `accepted`/`declined` string, counts as undecided, so every visitor is asked once more.
-- **A `copy_install` GA4 event** with one parameter, `method` (`homebrew` or `go`), is sent
-  when the install command is copied, only while consent is accepted; it is never queued.
+## [0.8.0] - 2026-12-08
 
 ### Changed
+- **The website moved to its own repository.** The address stays engram.im; this repository
+  now holds only the terminal tool, so the site's files, its CI check and `BRAND.md` are
+  gone from it.
 - **Blockquotes in the preview share one shape in every theme:** no `│` bar, a four-space
   indent, italic, dim text. A quote in a list now sits deeper than the list text. In
   Paperback and CRT, emphasis inside a quote no longer stands out (bold still does), and a
@@ -62,15 +55,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens an image file or makes a network request, and it takes off the clickable
   hyperlinks Glamour v2 puts on links, whose targets come from the Markdown: a link
   shows its text and URL as before, and nothing in the preview is clickable.
-- **The banner and `privacy.html` now state what the site sets and measures:** the two GA
-  cookies, the four enhanced-measurement events (page views including history changes,
-  scrolls, outbound clicks, file downloads), `copy_install`, Google Signals off, 14-month
-  retention, the `cookie-consent` and `theme` local-storage items, and how to withdraw.
-  Policy date moved to December 6, 2026. With consent given, GA now also runs on
-  `/privacy` and the 404 page, which carry the banner.
-- **The landing page builds with Tailwind 4.3.5.** The stylesheet output is unchanged apart
-  from the version banner on its first line. `package.json` now asks for `^4.3.5` for both
-  Tailwind packages.
+- **The demo data and screenshot are new.** The README screenshot and the demo data it is
+  taken from show a different set of invented projects.
+- **The tap-token check names the `release` environment**, like the release job, so both
+  wait for approval; the token is now a secret of that environment only.
+- **A build that is not a release shows `engram dev`.** A plain `go build` showed the
+  version Go makes up from the last commit (`v0.7.1-0.20261208070925-05816d2f68c1`, with
+  `+dirty` on an edited tree), which read like a release in the header and in
+  `engram version`. A release binary and `go install …@vX.Y.Z` show their tag as before.
+- **`engram` refuses an argument it would have ignored.** `engram version extra` and
+  `engram init-team <url> extra` now say what is wrong and exit with status 2. `engram
+  help` lists the short forms (`--version`, `-v`, `--help`, `-h`).
+- **engram starts when one source cannot be read.** A `~/.claude/plans` that is a file,
+  or unreadable, used to stop engram with an error, memories included. It now starts with
+  what it could load and warns about the rest on its first screen as well as on stderr,
+  where the full-screen view used to wipe the warning at once. The same goes for a
+  config it cannot read; the warning stays until the first key. In a session, a reload
+  that cannot read the plans keeps the ones on screen and says so, once per failure,
+  so the results of later actions are not covered by it.
+- **The config file is written for a person to read.** It ends with a newline, and `&`,
+  `<` and `>` in a value are written as themselves (they were `\u0026`, `\u003c`,
+  `\u003e`). A relative `$XDG_CONFIG_HOME` is now ignored, as the XDG specification
+  says, and engram uses `~/.config`: taken as it was, the config and the team store moved
+  with the directory engram was started from.
+- **The `?` overlay names every team verb.** The `>` row was cut off after "withdraw"
+  at the dialog's full width, so `init` and `alias` never showed, and `disconnect` was
+  not listed. The `@` row was cut off too. Both rows are reworded to fit.
+- **The `?` overlay scrolls on a short terminal.** It was 28 rows whatever the terminal,
+  so under 30 rows its bottom border and last keys were cut off and could not be
+  reached. The key list now scrolls between a fixed title and about line with `↑` `↓`
+  (or `j` `k`, `pgup` `pgdn`, `home` `end`), and the title row shows which way there is
+  more. The scrolled list never starts on the blank line between two groups; at its end
+  that line goes below the last key. Where the whole list fits nothing changes: any key
+  closes it.
 
 ### Fixed
 - **Wrapped text in the preview no longer loses its last letters.** Glamour 0.8 added its
@@ -93,6 +110,105 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   palette number 0 is no longer mistaken for a reset, which tinted it with the default
   text colour. Colours 0-15 come from your terminal's own palette, so they stay as they
   are; no theme uses them.
+- **A renamed memory moves in the team store when it is promoted again.** The copy under
+  the old name used to stay behind at its old content. Two edits later every promote of
+  the memory was refused as "changed both here and in the team store", and a teammate's
+  pull kept the old file. The old-named copy is now removed in the same commit. A memory
+  copied to a second file (`cp a.md b.md`, which copies its id) is not a rename, so the
+  store copy of the first is left alone, and the copy is promoted under an id of its
+  own, so the store keeps one file per memory. A store that already holds one id under
+  two names in one folder gives a pull one local file, not two, and a write of that file
+  that fails no longer places the other one instead; there, a promote removes
+  the old-named copy only when it holds content this memory had, or is still exactly
+  what your own earlier promote wrote, so someone else's edit to it is never deleted.
+  The name in the store follows whoever promoted last: a teammate who kept the old
+  file name moves the store copy back to it when they promote, with no edit lost.
+- **Pull works on a team store whose first push was refused.** The clone held the
+  scaffold commit and the remote had no branch, and pull failed with git's "no such ref
+  was fetched". Pull now publishes what the clone holds. While the remote still refuses,
+  a promote says the push was refused, with git's reason.
+- **A failed `init-team` into an empty team directory that already existed can be
+  retried.** It left the half-built clone there, and every retry was refused as
+  "already initialized".
+- **A repository path with an `@` in it gets a project key.** An SSH remote such as
+  `git@github.com:acme/app@2.git` was not recognized, so its memories could only be
+  promoted to `global/` or under an alias. The key is `github.com/acme/app@2`, as it
+  already was for the `https://` form.
+- **The "store changed" time of a memory shared at two scopes is the newest copy's.** It
+  was the time of whichever copy was found first.
+- **`MEMORY.md` edits are narrower.**
+  - A bullet for something that is not a memory (a URL, a note in a subfolder) which
+    mentions a memory in its text is no longer taken for that memory's bullet. Editing
+    the memory overwrote that line, and deleting it removed the line.
+  - A description that spans lines makes one bullet, not a bullet and a stray line.
+  - `R` (rebuild the index) no longer fails on a `.md` entry it cannot read, such as a
+    dangling symlink. It used to stop there with the other files not indexed.
+  - The index is not rewritten when nothing in it changes, so its modified time stays,
+    and deleting a memory that had no bullet does not fail on a read-only index.
+  - An `R` that fails checks the index again at once, as a finished one does, so the
+    banner does not go on counting lines it already fixed; one that stopped partway
+    says how many lines it added and removed.
+- **A new memory is never created as `memory.md`.** A title that came out as that name
+  (the word "memory", or a title with no ASCII letter or digit) made a file that is
+  `MEMORY.md` itself on a case-insensitive disk. A title with nothing usable now gives
+  `untitled.md`.
+- **`/files` lists rule files in a rule directory that is a symlink**, and its preview
+  keeps the file's own first heading. A `CLAUDE.md` that opens with "# Acme Billing
+  Service" showed that name nowhere.
+- **The conflict editor refuses a memory it cannot split safely**, and says whether it
+  is your copy or the team's. With a `---` line inside a multi-line frontmatter value,
+  the text it offered had the rest of that value as body, and saving the resolution
+  wrote that back.
+- **A symlinked plan is dated by the file it points to**, so an edit through the link
+  moves it in the newest-first list. A plan with no heading and no usable name is titled
+  by its file name, not left as a blank row.
+- **A title with an emoji keeps its row inside its column.** Some fixed-width parts of
+  the screen (rows, dialogs, the palette, the help overlay) measured text one code point
+  at a time, so `⚠️` counted as one cell and showed as two, and the last cell of the row
+  was cut. They now measure the way the frame is painted.
+- **Under the `warn` policy the promote result still says what the scan found.** The
+  "possible secret" message showed only while the push ran, and the result that replaced
+  it read as a clean promote.
+- **A result that arrives while another view is open no longer takes the screen.** A
+  secret scan that finished while you were typing a new memory's title replaced that
+  dialog with the secret dialog, and your next keys answered the wrong question. The
+  promote is now held and the status line says to press `P` again. A pull check that
+  finished behind another view was dropped without a word; it now says to press `p`
+  again. The palette and the filter show their own hints where the status line goes, so
+  a message that arrives while one of them is open waits and shows for its two seconds
+  when that view closes.
+- **A dialog stays whole on a terminal under 13 rows.** Dialogs were centered on the
+  frame before it was trimmed to the screen, so their last rows fell in the part that
+  was cut.
+- **`g` and `t` keep the selected memory.** They kept the row number, which after
+  regrouping is a different memory, so the preview and the next `e`, `d` or `space`
+  moved to one you had not picked.
+- **The new-memory input stays inside its dialog when the terminal is resized.**
+- **A reload that fails is tried once more, then reported once per change on disk**,
+  not every two seconds.
+- **Running the tests no longer writes your real config.** `go test ./...` replaced
+  `~/.config/engram/config.json` with a test's alias. The test packages that touch the
+  config now point it at an empty read-only directory first (`internal/testenv`).
+- **Promoting a copy of a shared memory from another project no longer deletes the
+  original's team copy.** After `cp a.md b.md` into a second project, promoting `b.md`
+  to the same place (`global` or the same project key) looked for `a.md` only beside
+  `b.md`, found nothing, took it for a rename and removed `global/a.md` from the team
+  store while the first project still had `a.md`. A shared file another project still
+  holds is now left alone, and the copy is shared under an id of its own. Another clone
+  of the same repository is not a copy: renaming a project memory still moves its team
+  copy, and the other clone follows on its next pull. A global memory held in two
+  projects is always treated as a copy, so renaming one leaves the old team file.
+- **A batch promote cancelled during its secret scan no longer goes ahead.** Pressing
+  `esc` (which clears the marks), a reload that leaves no marked memory, or starting a
+  promote from another row, while the scan of a batch still ran, left that scan running.
+  When it finished, a clean result promoted the memories you had just cancelled, and a
+  flagged one opened the warning for them. A result for a batch that is no longer the
+  current one is now dropped.
+- **A bullet with a tag before its link is read as a memory bullet again.** An index
+  line like `- [WIP] [Title](a.md)` was no longer matched to `a.md`, so the index
+  showed drift, a reconcile added a second bullet and deleting the memory left the old
+  line behind. Links inside a hook (`- [RFC](https://…) — related: [A](a.md)`) are still
+  not mistaken for the bullet's own.
 
 ### Security
 - **A previewed file can no longer send escape sequences other than text styling to the
@@ -120,6 +236,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Bearer <token>`, `Bearer $(vault-read-token)`, `curl -u user:password`, the
   `dXNlcjpwYXNzd29yZA==` documentation example). A password written in a plain
   sentence is still not caught.
+- **The secret scan reads further into a line.** It now finds:
+  - a secret-named key inside another value, where the key in front used to take the
+    whole rest as its own value: `Note: password=…`, `Run: API_TOKEN=… ./start.sh`, a
+    URL's `?password=…`, JSON after a key;
+  - a quoted value that holds another quote character, a backtick or `*`, read up to
+    its closing quote, and an unquoted one that holds `*`. Both stopped at the first
+    of these, and the piece before it was judged too short or too plain. A space still
+    ends a value, quoted or not, so a quoted passphrase of several words is judged on
+    its first, as before;
+  - a value in a Markdown code span (``Password: `…` ``), which was never read at all.
+    The bare word `pass` is left out, because in notes it is mostly prose ("second
+    pass: `>pull`");
+  - a value written after a Unicode space, as pasted text often has it, quoted or not;
+  - an `Authorization` header, a `curl -u` credential or a card number written with a
+    no-break space (U+00A0), which now counts as a plain space for every rule. A word
+    after one is no longer a finding (`password:` and a no-break space before
+    `required`), as it never was after a plain space;
+  - OpenAI project, service-account and admin keys (`sk-proj-…`, `sk-svcacct-…`,
+    `sk-admin-…`), whose body holds `-` and `_`;
+  - temporary AWS access key ids (`ASIA…`).
+
+  A card number (the `secrets+pii` scope) must now pass the Luhn check, which about nine
+  in ten millisecond timestamps and order ids fail, so they rarely block a promote now.
+  A card is still found when a date or a count is written right before it. A long
+  wrapped blob (20,000 lines of base64) is scanned in about a second; it took over
+  twenty and froze the promote (measured on an Apple silicon Mac).
 - **A pulled file cannot add lines to the withdraw ledger.** git allows a newline in a
   file name, and withdrawing a memory wrote its name into `.engram-withdrawn`, where
   each extra line is a tombstone for another id. Control characters in the name are now
@@ -1710,7 +1852,8 @@ memory maintenance — `@Claude` and a read-only `/files` source (Phase 1.5).
 ### Known gaps
 - Team sharing over git (promote / pull, sync-status badges) is the next phase.
 
-[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/ertugrulhaskan/engram/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ertugrulhaskan/engram/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ertugrulhaskan/engram/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/ertugrulhaskan/engram/compare/v0.5.2...v0.6.0

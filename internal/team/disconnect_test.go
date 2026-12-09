@@ -27,7 +27,7 @@ func TestDisconnectKeepsTeamMemoriesAsPersonal(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "shared body")
 	personal := writeMem("personal.md", "personal body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	id := idOf(t, shared)
@@ -66,7 +66,7 @@ func TestDisconnectRefusesUnpushedCommits(t *testing.T) {
 	_, bare, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
 	restore := offline(t, bare)
-	if pushed, err := Promote(shared, "github.com/acme/app"); err != nil || pushed {
+	if pushed, err := promote(shared, "github.com/acme/app"); err != nil || pushed {
 		restore()
 		t.Fatalf("offline Promote = (%v, %v), want a kept commit", pushed, err)
 	}
@@ -86,7 +86,7 @@ func TestDisconnectRefusesUnpushedCommits(t *testing.T) {
 func TestDisconnectRefusesUncommittedChanges(t *testing.T) {
 	_, _, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := Dir()
@@ -104,7 +104,7 @@ func TestDisconnectRefusesUncommittedChanges(t *testing.T) {
 func TestDisconnectChecksEveryMemoryBeforeWriting(t *testing.T) {
 	_, _, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	broken := filepath.Join(filepath.Dir(shared), "broken.md")
@@ -231,7 +231,7 @@ func TestDisconnectCountsEveryLocalBranch(t *testing.T) {
 	_, bare, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
 	restore := offline(t, bare)
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		restore()
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestDisconnectCountsEveryLocalBranch(t *testing.T) {
 func TestDisconnectRefusesWhileAStoreActionRuns(t *testing.T) {
 	_, _, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	storeMu.Lock()
@@ -271,7 +271,6 @@ func TestStoreActionsWaitForTheStoreLock(t *testing.T) {
 	calls := map[string]func(){
 		"PromoteBatch": func() { _, _ = PromoteBatch([]PromoteItem{{Path: "/nonexistent.md"}}) },
 		"Withdraw":     func() { _, _ = Withdraw("/nonexistent.md") },
-		"Pull":         func() { _, _ = Pull(nil) },
 		"PullPlan":     func() { _, _ = PullPlan(nil) },
 		"PullApply":    func() { _, _ = PullApply(nil) },
 	}
@@ -298,7 +297,7 @@ func TestStoreActionsWaitForTheStoreLock(t *testing.T) {
 func TestDisconnectSkipsDeletedAndUnparseableMemories(t *testing.T) {
 	_, _, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Dir(shared)
@@ -340,7 +339,7 @@ func TestFinishConflictResolveDoesNotWaitForTheStoreLock(t *testing.T) {
 func TestDisconnectRefusesAnUnparseableMemoryWithAnEngramLine(t *testing.T) {
 	_, _, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	damaged := filepath.Join(filepath.Dir(shared), "damaged.md")
@@ -359,7 +358,7 @@ func TestDisconnectRefusesAnUnparseableMemoryWithAnEngramLine(t *testing.T) {
 func TestDisconnectCountsARepeatedPathOnce(t *testing.T) {
 	_, _, writeMem := batchStore(t)
 	shared := writeMem("shared.md", "body")
-	if _, err := Promote(shared, "github.com/acme/app"); err != nil {
+	if _, err := promote(shared, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := Disconnect([]string{shared, shared})

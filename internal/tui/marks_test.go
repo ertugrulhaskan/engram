@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mattn/go-runewidth"
 )
 
 // space marks the row under the cursor and advances, so marking a run of rows
@@ -86,8 +85,8 @@ func TestMarkColumnCollapsesWhenUnused(t *testing.T) {
 
 	it, _ := m.selected()
 	m.marks = map[string]bool{it.Path: true}
-	if w := m.markColW(); w != runewidth.StringWidth(markGlyph)+1 {
-		t.Errorf("markColW = %d, want glyph+gap = %d", w, runewidth.StringWidth(markGlyph)+1)
+	if w := m.markColW(); w != ansi.StringWidth(markGlyph)+1 {
+		t.Errorf("markColW = %d, want glyph+gap = %d", w, ansi.StringWidth(markGlyph)+1)
 	}
 
 	row := ansi.Strip(m.memRow(it, false, m.markColW(), m.badgeColW(), 0, 0, 0))
@@ -107,7 +106,7 @@ func TestMarkColumnDoesNotDriftRowWidth(t *testing.T) {
 	m.marks = map[string]bool{it.Path: true}
 	marked := ansi.Strip(m.memRow(it, false, m.markColW(), m.badgeColW(), 0, 0, 0))
 
-	if pw, mw := runewidth.StringWidth(plain), runewidth.StringWidth(marked); pw != mw {
+	if pw, mw := ansi.StringWidth(plain), ansi.StringWidth(marked); pw != mw {
 		t.Errorf("row width drifted with the mark column: plain=%d marked=%d\n plain  %q\n marked %q", pw, mw, plain, marked)
 	}
 }

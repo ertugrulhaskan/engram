@@ -22,6 +22,12 @@ import (
 // it — while skipping non-memory targets keeps a title that contains a "](" of
 // its own ("Fix handlers[i](ctx) call") working, as the greedy regex did. When
 // no target names a memory (a URL bullet), the first link is returned.
+//
+// A later link only counts as the bullet's own when its "]" still closes the
+// bullet's opening bracket. One whose "]" closes a "[" opened after the title
+// ended is a link inside the hook ("- [RFC](https://…) — related: [A](a.md)"),
+// and taking it made that bullet a.md's: an upsert of a.md overwrote the line
+// and a delete removed it.
 func parseIndexLine(line string) (title, target, hook string, ok bool) {
 	t := strings.TrimLeft(line, " \t")
 	if !strings.HasPrefix(t, "-") {
@@ -36,10 +42,11 @@ func parseIndexLine(line string) (title, target, hook string, ok bool) {
 	// a title holding brackets ("[x]"), a "](" ("handlers[i](ctx)") or a whole
 	// link ("see [B](b.md)"), and a hook holding a link, in one rule. Only when
 	// the brackets don't balance does the scan below take over.
-	if close := balancedClose(body); close >= 0 && close+1 < len(body) && body[close+1] == '(' {
-		for end := close + 2; end < len(body); end++ {
-			if body[end] == ')' && indexTarget(strings.TrimSpace(body[close+2:end])) != "" {
-				return body[:close], strings.TrimSpace(body[close+2 : end]),
+	titleEnd := balancedClose(body)
+	if titleEnd >= 0 && titleEnd+1 < len(body) && body[titleEnd+1] == '(' {
+		for end := titleEnd + 2; end < len(body); end++ {
+			if body[end] == ')' && indexTarget(strings.TrimSpace(body[titleEnd+2:end])) != "" {
+				return body[:titleEnd], strings.TrimSpace(body[titleEnd+2 : end]),
 					trimHookSeparator(strings.TrimLeft(body[end+1:], " \t")), true
 			}
 		}
@@ -48,6 +55,9 @@ func parseIndexLine(line string) (title, target, hook string, ok bool) {
 	for i := 0; i+1 < len(body); i++ {
 		if body[i] != ']' || body[i+1] != '(' {
 			continue
+		}
+		if titleEnd >= 0 && i > titleEnd && inHook(body, titleEnd, i) {
+			continue // a link inside the hook, not the bullet's own
 		}
 		// Try each ")" after the "(" in turn, so a filename's own parentheses —
 		// balanced ("notes (1).md") or not ("notes (draft.md", "a).md") — stay
@@ -86,6 +96,32 @@ func balancedClose(s string) int {
 		}
 	}
 	return -1
+}
+
+// inHook reports whether the "](" at i belongs to a link inside the bullet's
+// hook rather than being the bullet's own. It does when its "]" closes a "["
+// opened after titleEnd, the "]" that balanced the bullet's opening bracket, and
+// the title is itself followed by a parenthesis before that "[": the bullet's own
+// link was already complete ("[RFC](https://…) — related: [A](a.md)", or a
+// "(see the wiki)" aside). Text between a title and a later link is otherwise a
+// leading tag ("- [WIP] [Title](a.md)", "- [WIP]: [Title](a.md)"), so the link
+// after it is the bullet's own, as it always was. A "]" with no such "[" before it
+// is a stray one, which a title can hold ("Fix handlers](ctx) call").
+func inHook(s string, titleEnd, i int) bool {
+	depth := 0
+	for j := i - 1; j > titleEnd; j-- {
+		switch s[j] {
+		case ']':
+			depth++
+		case '[':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			return strings.HasPrefix(strings.TrimLeft(s[titleEnd+1:j], " \t"), "(")
+		}
+	}
+	return false
 }
 
 func trimHookSeparator(rest string) string {

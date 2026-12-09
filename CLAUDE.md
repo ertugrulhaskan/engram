@@ -40,10 +40,7 @@ only machine-enforced part:** on every push to `main` and every PR,
 silently upgrade past the floor it is checking), in its `snapshot` job rehearses the
 release with the GoReleaser version `.github/goreleaser-version` pins (`goreleaser check`,
 a snapshot build, then `.github/scripts/verify-snapshot.sh` over the rendered cask hook
-and the `engram vX.Y.Z` version stamp), and in its `site` job rebuilds
-`www/css/styles.css` to fail on a stale commit of it, then runs
-`.github/scripts/verify-site.py` for the CSP hashes, the Tailwind `@source` lines and
-FAQ/JSON-LD parity. Steps 1–4 have no enforcement at all —
+and the `engram vX.Y.Z` version stamp). Steps 1–4 have no enforcement at all —
 `.git/hooks/` holds only the stock samples — so the discipline lives here.
 
 ## Keep the docs in sync — before you commit
@@ -58,19 +55,6 @@ the *same* change. Before committing, ask: "did this make any of these wrong?"
 - **README.md** — keep the keybinding table, install steps, and feature list matching
   the actual TUI. **`docs/tui.png` drifts silently** — nothing in CI looks at it, so a UI
   change or a version bump needs a recapture (`docs/demo/README.md`), not a text edit.
-- **BRAND.md** — the voice and claims rules public copy is checked against: the site and
-  `llms.txt` today, README and TUI strings as they are touched. A naming, platform, or proof
-  rule changes there first; the copy follows.
-- **The site's derived files** (`www/robots.txt`, `www/sitemap.xml`, `www/llms.txt`, and
-  the two `application/ld+json` blocks in `www/index.html`) — these restate what's on the
-  landing page, so a pitch/install/platform change must update them too. The `FAQPage`
-  answers must stay word-for-word identical to the visible FAQ cards —
-  `.github/scripts/verify-site.py` enforces that one, so it fails in CI rather than
-  reaching a crawler.
-- **`www/_headers`** — its CSP pins a SHA-256 hash of each inline `<script>`, so editing
-  one of those scripts without recomputing the hash breaks the page in production only.
-  Adding a page also means an `@source` line in `www/css/input.css` and a CSS rebuild.
-  The recompute command is in `_headers` itself.
 - **Memories** (the project's `~/.claude/.../memory/` files) — when a project decision
   changes, update the relevant memory and its `MEMORY.md` line.
 
@@ -79,23 +63,28 @@ This list exists because docs drift silently otherwise.
 ## Code rules (detail in CONTRIBUTING.md)
 
 - **Layering:** every package outside `internal/tui` contains no UI — `memory`, `plan`,
-  `config`, `team`, `secrets`, `source`; `internal/tui` contains no file/IO logic. Don't
-  cross the line.
+  `config`, `team`, `secrets`, `source`, `testenv`; `internal/tui` contains no file/IO
+  logic. Don't cross the line.
+- **A test package that can reach the config starts from `testenv.Run`** in its
+  `TestMain` (`main`, `tui`, `team` and `config` do). It points `XDG_CONFIG_HOME` at
+  an empty read-only directory, so a test that writes settings must set its own
+  `t.Setenv("XDG_CONFIG_HOME", t.TempDir())` first. Without it, `go test ./...` once
+  replaced the developer's real `~/.config/engram/config.json` with a fixture.
 - **Never modify a user's memory files** except on an explicit user action
   (edit/create/delete/promote/withdraw). Only ever *add* frontmatter keys engram owns;
   never rewrite Claude's fields.
 - Run `gofmt -w .` before committing, and keep `go vet ./...` / `go test ./...` green.
   CI (`.github/workflows/ci.yml`) enforces all three, but only *after* the push — running
-  them locally is what saves a red build. The same applies to the site checks: run
-  `npm run build:css` and `python3 .github/scripts/verify-site.py` after touching `www/`.
+  them locally is what saves a red build.
 - Commit messages: conventional prefixes, present tense ("add x", not "added x").
 
 ## Release / publishing
 
-The repo is public: a tagged release ships binaries and the Homebrew tap, and the site is
-served at engram.im from Cloudflare Pages. **Don't run the publish steps unprompted.**
+The repo is public: a tagged release ships binaries and the Homebrew tap. The website
+(engram.im) lives in its own repository, not here. **Don't run the publish steps unprompted.**
 Pushing a `v*` tag fires the GoReleaser workflow and cuts a public release, so do it only
 when the maintainer explicitly asks, and push the *specific* tag, never `git push --tags`.
-The `release` job names the `release` GitHub Environment; it only waits for approval
-once "Required reviewers" is set on that environment in the repo's settings.
+The `release` job and `verify-tap-token.yml` both name the `release` GitHub
+Environment, which has the maintainer as required reviewer, so both workflows wait
+for approval.
 Mechanics: SPEC §9 and the "Releasing" section of CONTRIBUTING.md.

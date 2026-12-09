@@ -11,7 +11,7 @@ The name comes from neuroscience: an *engram* is the physical trace a memory
 leaves in the brain. That's exactly what these files are — the traces Claude
 keeps so it can remember things across sessions.
 
-**Latest release: `v0.7.0`** · open source ([MIT](LICENSE)) · website:
+**Latest release: `v0.8.0`** · open source ([MIT](LICENSE)) · website:
 [engram.im](https://engram.im) · what's next: [ROADMAP.md](ROADMAP.md) ·
 design: [SPEC.md](SPEC.md)
 
@@ -110,7 +110,7 @@ The list reloads automatically when memory files change on disk.
 | `P` / `p` / `r` | promote / pull / resolve — the status bar offers the one that fits the selected row's sync state. `P` promotes every marked memory as one commit when marks are set |
 | `@`        | pick an assistant to hand the selected project to (opens the palette's `@` list) |
 | `ctrl+p` / `ctrl+k` | open the command palette (see below) |
-| `?`        | help — a keybinding cheat-sheet overlay (any key closes) |
+| `?`        | help — a keybinding cheat-sheet overlay (any key closes; on a short terminal `↑` `↓` scroll it) |
 | `q` / `ctrl+c` | quit                                |
 
 `n`, `d`, and `e` keep the project's `MEMORY.md` index in sync, so Claude Code
@@ -378,6 +378,7 @@ Files are never modified except when you explicitly edit one. See
 - **Phase 3** — release / go public: binaries + Homebrew tap, [engram.im](https://engram.im) *(shipped — live)*
 - **Phase 4** — other assistants: `AGENTS.md`, `GEMINI.md`, Copilot's instructions and Cursor rules are all browsable — per project and, where a vendor has one, globally *(shipped — `v0.4.0`)*
 - **Finishing pass** — disconnect / re-point a team store, `@` handoff fixes from `/files`, team-store git hardening, a narrow-terminal palette fix *(shipped — `v0.7.0`)*
+- **Charm v2** — the TUI moved to Bubble Tea, Bubbles, Lip Gloss and Glamour v2 *(shipped — `v0.8.0`)*
 - **Phase 5** — a Claude Code plugin and an engram MCP server *(planned)*
 - **Phase 6** — team stores at scale: multiple stores, monorepo sub-keys *(planned)*
 
@@ -386,10 +387,9 @@ Files are never modified except when you explicitly edit one. See
 Contributions welcome! The codebase is small and deliberately layered: everything
 outside `internal/tui` does the real work with no UI (`memory`, `plan`, `config`,
 `team`, `secrets`, `source`), and `internal/tui` is Bubble Tea UI with no file logic. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for build
-and test instructions — including the "Landing page" section for working on the
-[engram.im](https://engram.im) site under [`www/`](www/) — and [SPEC.md](SPEC.md)
-for the design. By participating you agree to the
+[CONTRIBUTING.md](CONTRIBUTING.md) for build and test instructions and
+[SPEC.md](SPEC.md) for the design. The website ([engram.im](https://engram.im))
+lives in its own repository. By participating you agree to the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License

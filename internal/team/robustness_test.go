@@ -93,7 +93,7 @@ func TestPromoteRebasesOverTeammatePush(t *testing.T) {
 		"---\nname: theirs\nengram:\n    id: ID-THEIRS\n    scope: team\n---\nfrom a teammate\n")
 
 	mine := writeMem("mine.md", "mine")
-	pushed, err := Promote(mine, "github.com/acme/app")
+	pushed, err := promote(mine, "github.com/acme/app")
 	if err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestPullFlushesCommitLeftByOfflinePush(t *testing.T) {
 
 	restore := offline(t, bare)
 	mine := writeMem("mine.md", "mine")
-	pushed, err := Promote(mine, "github.com/acme/app")
+	pushed, err := promote(mine, "github.com/acme/app")
 	restore()
 	if err != nil {
 		t.Fatalf("Promote while offline: %v", err)
@@ -169,7 +169,7 @@ func TestPullToleratesADirtyStoreClone(t *testing.T) {
 func TestRepromoteRacingAWithdrawKeepsItsTombstoneRemoved(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "body")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	if pushed, err := Withdraw(mine); err != nil || !pushed {
@@ -181,7 +181,7 @@ func TestRepromoteRacingAWithdrawKeepsItsTombstoneRemoved(t *testing.T) {
 	ledger := string(must(os.ReadFile(filepath.Join(mate, withdrawnLedger))))
 	matePush(t, mate, withdrawnLedger, ledger+"ID-OTHER\tother.md\n")
 
-	if pushed, err := Promote(mine, "github.com/acme/app"); err != nil || !pushed {
+	if pushed, err := promote(mine, "github.com/acme/app"); err != nil || !pushed {
 		t.Fatalf("re-Promote = (%v, %v), want pushed", pushed, err)
 	}
 	dst := filepath.Join(root, "verify")
@@ -216,7 +216,7 @@ func TestMergeLedgerByID(t *testing.T) {
 func TestWithdrawRefusesWithASymlinkedLedger(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "body")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := Dir()
@@ -238,7 +238,7 @@ func TestWithdrawRefusesWithASymlinkedLedger(t *testing.T) {
 func TestWithdrawRefusesAnIDTheLedgerCannotHold(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "body")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(mine)
@@ -301,7 +301,7 @@ func TestPushConflictReportsDivergedAndLeavesStoreClean(t *testing.T) {
 func TestConcurrentWithdrawLedgerAppendsMerge(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "mine")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	mate := mateClone(t, root, bare)
@@ -327,7 +327,7 @@ func TestConcurrentWithdrawLedgerAppendsMerge(t *testing.T) {
 func TestWithdrawOfflineCanBeRetried(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "secret-ish")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	rel := "projects/github.com/acme/app/mine.md"
@@ -357,26 +357,32 @@ func TestWithdrawOfflineCanBeRetried(t *testing.T) {
 	}
 }
 
-// A3: one id under two store paths (a rename then re-promote, or a re-promote
-// to another placement — both supported, see storeIndexByID). Withdraw must
-// remove every copy; before the fix it removed one and reported success.
+// A3: one id under two store paths. A re-promote to another placement makes
+// that (see storeIndexByID), and so did a rename then re-promote until promote
+// started removing the old-named copy; a store written before that, or by a
+// teammate on an older engram, still holds the pair. Withdraw must remove every
+// copy; before the fix it removed one and reported success.
 func TestWithdrawRemovesEveryCopy(t *testing.T) {
 	cases := []struct {
 		name   string
-		second func(t *testing.T, mine string) (string, string) // returns (path to withdraw, second store rel)
+		second func(t *testing.T, root, bare, mine string) (string, string) // returns (path to withdraw, second store rel)
 	}{
-		{"renamed then re-promoted", func(t *testing.T, mine string) (string, string) {
+		{"renamed, with the old-named copy left in the store", func(t *testing.T, root, bare, mine string) (string, string) {
 			renamed := filepath.Join(filepath.Dir(mine), "mine-renamed.md")
 			if err := os.Rename(mine, renamed); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Promote(renamed, "github.com/acme/app"); err != nil {
+			// What an older engram's re-promote left: the same memory under
+			// both names in one folder.
+			second := "projects/github.com/acme/app/mine-renamed.md"
+			matePush(t, mateClone(t, root, bare), second, string(must(os.ReadFile(renamed))))
+			if _, err := PullPlan(nil); err != nil { // the store clone now holds both
 				t.Fatal(err)
 			}
-			return renamed, "projects/github.com/acme/app/mine-renamed.md"
+			return renamed, second
 		}},
-		{"re-promoted to global", func(t *testing.T, mine string) (string, string) {
-			if _, err := Promote(mine, "global"); err != nil {
+		{"re-promoted to global", func(t *testing.T, _, _, mine string) (string, string) {
+			if _, err := promote(mine, "global"); err != nil {
 				t.Fatal(err)
 			}
 			return mine, "global/mine.md"
@@ -386,11 +392,11 @@ func TestWithdrawRemovesEveryCopy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, bare, writeMem := batchStore(t)
 			mine := writeMem("mine.md", "body")
-			if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+			if _, err := promote(mine, "github.com/acme/app"); err != nil {
 				t.Fatal(err)
 			}
 			first := "projects/github.com/acme/app/mine.md"
-			path, second := tc.second(t, mine)
+			path, second := tc.second(t, root, bare, mine)
 			if !remoteHas(t, root, bare, first) || !remoteHas(t, root, bare, second) {
 				t.Fatal("precondition: both copies should be on the remote")
 			}
@@ -414,7 +420,7 @@ func TestPromoteRefusesWhenTheTeamCopyMoved(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root, bare, writeMem := batchStore(t)
 			mine := writeMem("mine.md", "v1")
-			if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+			if _, err := promote(mine, "github.com/acme/app"); err != nil {
 				t.Fatal(err)
 			}
 			rel := "projects/github.com/acme/app/mine.md"
@@ -432,7 +438,7 @@ func TestPromoteRefusesWhenTheTeamCopyMoved(t *testing.T) {
 				}
 			}
 
-			if _, err := Promote(mine, "github.com/acme/app"); err == nil {
+			if _, err := promote(mine, "github.com/acme/app"); err == nil {
 				t.Fatal("promote overwrote a newer team copy; want a refusal")
 			}
 			dst := filepath.Join(root, "verify")
@@ -512,7 +518,7 @@ func TestPushResolvesALedgerOnlyConflictByID(t *testing.T) {
 func TestPromoteRefusesAnUnpulledNewerTeamVersion(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "v1")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	rel := "projects/github.com/acme/app/mine.md"
@@ -521,7 +527,7 @@ func TestPromoteRefusesAnUnpulledNewerTeamVersion(t *testing.T) {
 	theirs := strings.Replace(string(must(os.ReadFile(filepath.Join(mate, rel)))), "v1", "v2 from a teammate", 1)
 	matePush(t, mate, rel, theirs)
 
-	if _, err := Promote(mine, "github.com/acme/app"); err == nil {
+	if _, err := promote(mine, "github.com/acme/app"); err == nil {
 		t.Fatal("promote overwrote an unpulled newer team copy; want a refusal")
 	}
 	dst := filepath.Join(root, "verify")
@@ -540,7 +546,7 @@ func TestPushRefusedByTheServerSaysWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := writeMem("mine.md", "body")
-	pushed, err := Promote(mine, "github.com/acme/app")
+	pushed, err := promote(mine, "github.com/acme/app")
 	if pushed || err == nil {
 		t.Fatalf("Promote = (%v, %v), want a refusal error", pushed, err)
 	}
@@ -560,7 +566,7 @@ func TestRefusedPromoteRollsBack(t *testing.T) {
 	}
 	mine := writeMem("mine.md", "body")
 	orig := string(must(os.ReadFile(mine)))
-	if _, err := Promote(mine, "github.com/acme/app"); err == nil {
+	if _, err := promote(mine, "github.com/acme/app"); err == nil {
 		t.Fatal("want a refusal")
 	}
 	if got := string(must(os.ReadFile(mine))); got != orig {
@@ -576,7 +582,7 @@ func TestRefusedPromoteRollsBack(t *testing.T) {
 func TestRefusedWithdrawRollsBack(t *testing.T) {
 	_, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "body")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := Dir()
@@ -606,7 +612,7 @@ func TestRefusedWithdrawRollsBack(t *testing.T) {
 func TestOfflineWithdrawLeavesNoPendingCommit(t *testing.T) {
 	_, bare, writeMem := batchStore(t)
 	mine := writeMem("mine.md", "body")
-	if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+	if _, err := promote(mine, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := Dir()
@@ -634,7 +640,7 @@ func TestFailureBeforeCommitLeavesNothingStaged(t *testing.T) {
 			_, _, writeMem := batchStore(t)
 			mine := writeMem("mine.md", "body")
 			if op == "withdraw" {
-				if _, err := Promote(mine, "github.com/acme/app"); err != nil {
+				if _, err := promote(mine, "github.com/acme/app"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -646,7 +652,7 @@ func TestFailureBeforeCommitLeavesNothingStaged(t *testing.T) {
 			}
 			var err error
 			if op == "promote" {
-				_, err = Promote(mine, "github.com/acme/app")
+				_, err = promote(mine, "github.com/acme/app")
 			} else {
 				_, err = Withdraw(mine)
 			}
@@ -731,10 +737,10 @@ func TestWithdrawTreatsGlobCharactersLiterally(t *testing.T) {
 	if err := os.WriteFile(star, []byte("---\nname: \"star\"\nmetadata:\n  type: project\n---\nstar\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(star, "github.com/acme/app"); err != nil {
+	if _, err := promote(star, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(plain, "github.com/acme/app"); err != nil {
+	if _, err := promote(plain, "github.com/acme/app"); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := Dir()

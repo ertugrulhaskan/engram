@@ -38,7 +38,7 @@ func TestWithdraw(t *testing.T) {
 	}
 
 	// Promote first, so there's a shared copy to withdraw.
-	if _, err := Promote(memPath, "github.com/acme/app"); err != nil {
+	if _, err := promote(memPath, "github.com/acme/app"); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 	teamDir, _ := Dir()
@@ -199,7 +199,7 @@ func TestWithdrawOwnerGuard(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\n# Note\n\nbody\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil { // owner = alice
+	if _, err := promote(memPath, "global"); err != nil { // owner = alice
 		t.Fatalf("Promote: %v", err)
 	}
 
@@ -287,7 +287,7 @@ func TestPullPropagatesWithdrawal(t *testing.T) {
 	writeStoreFile("projects/"+key+"/kept.md", mem("WD-3", "team"))
 	writeStoreFile("global/global.md", mem("WD-4", "team"))
 
-	res, err := Pull([]ProjectTarget{{Key: key, MemoryDir: memDir}})
+	res, err := pull([]ProjectTarget{{Key: key, MemoryDir: memDir}})
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -418,7 +418,7 @@ func TestCheckOwnerNamesTheUnverifiableCause(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\n# Note\n\nbody\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil { // owner = alice
+	if _, err := promote(memPath, "global"); err != nil { // owner = alice
 		t.Fatalf("Promote: %v", err)
 	}
 

@@ -14,7 +14,7 @@ Type "HOME=$PWD/home XDG_CONFIG_HOME=$PWD/home/.config ./engram"
 Enter
 Sleep 3s
 Show
-Down@200ms 4
+Down@200ms 6
 Sleep 2s
 Screenshot tui.png
 Sleep 500ms

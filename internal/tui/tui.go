@@ -31,6 +31,8 @@ const (
 	modePullConfirm       // showing a pull's full accounting (team.PullPlan) before anything moves
 	modeResolveConfirm    // showing the first conflict hunk before handing the merge file to $EDITOR
 	modeReconcileConfirm  // naming the drifted files before rebuilding MEMORY.md
+
+	modeCount // number of modes; a new one goes above this line so loops over every mode see it
 )
 
 // srcKind selects which collection is being browsed.

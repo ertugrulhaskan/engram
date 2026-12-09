@@ -74,8 +74,8 @@ homebrew_casks:
       owner: ertugrulhaskan
       name: homebrew-tap
       # Token with write access to the tap repo (the built-in GITHUB_TOKEN can't
-      # push to a separate repository). HOMEBREW_TAP_TOKEN is set in the engram
-      # repo's Actions secrets.
+      # push to a separate repository). HOMEBREW_TAP_TOKEN is a secret of the engram
+      # repo's `release` environment only, so the release job needs approval to read it.
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     homepage: "https://engram.im"
     description: "Terminal UI for browsing, searching, and sharing your Claude Code memories"

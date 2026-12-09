@@ -71,7 +71,7 @@ func TestSeedPromptSymlinkedRuleFileIsOutside(t *testing.T) {
 	}
 	m := filesModel(t, memory.DocFile{
 		Path: link, Title: "AGENTS.md", Body: "# shared rules\n", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "widgets", ProjectName: "widgets", ProjectDir: proj,
+		Provider: memory.ProviderAgents, Scope: "widgets", ProjectDir: proj,
 	})
 	out := seedFor(t, m)
 	if s := seedLine(out, "Selected file:"); !strings.Contains(s, "outside the folders") {
@@ -91,7 +91,7 @@ func TestSeedPromptCapabilitiesMatchTheSession(t *testing.T) {
 	proj := t.TempDir()
 	projDoc := filesModel(t, memory.DocFile{
 		Path: filepath.Join(proj, "AGENTS.md"), Title: "AGENTS.md", Body: "# rules\n", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "widgets", ProjectName: "widgets", ProjectDir: proj,
+		Provider: memory.ProviderAgents, Scope: "widgets", ProjectDir: proj,
 	})
 	mustWrite(t, filepath.Join(proj, "AGENTS.md"), "# rules\n")
 	line := seedLine(seedFor(t, projDoc), "You can")
@@ -134,7 +134,7 @@ func TestSeedPromptFilesSkipsTheMisfiledNote(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	m := filesModel(t, memory.DocFile{
 		Path: filepath.Join(memDir, "MEMORY.md"), Title: "MEMORY.md", Body: "# index\n", Kind: memory.DocIndex,
-		Scope: "gone", ProjectName: "gone", ProjectDir: gone, MemoryDir: memDir,
+		Scope: "gone", ProjectDir: gone, MemoryDir: memDir,
 	})
 	cwd, md, pd, unresolved := m.assistantContext()
 	if !unresolved {
@@ -153,7 +153,7 @@ func TestHandoffRefusesADeletedProject(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	m := filesModel(t, memory.DocFile{
 		Path: filepath.Join(gone, "AGENTS.md"), Title: "AGENTS.md", Body: "# rules\n", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "gone", ProjectName: "gone", ProjectDir: gone,
+		Provider: memory.ProviderAgents, Scope: "gone", ProjectDir: gone,
 	})
 	if cmd := m.assistantCmd("claude"); cmd == nil {
 		t.Fatal("want a status command, got nil")
@@ -186,7 +186,7 @@ func TestFilesHintForRowsAnAssistantCannotWrite(t *testing.T) {
 	mustWrite(t, filepath.Join(proj, "AGENTS.md"), "# rules\n")
 	inside := filesModel(t, memory.DocFile{
 		Path: filepath.Join(proj, "AGENTS.md"), Title: "AGENTS.md", Body: "# rules\n", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "widgets", ProjectName: "widgets", ProjectDir: proj,
+		Provider: memory.ProviderAgents, Scope: "widgets", ProjectDir: proj,
 	})
 	if got := press(inside); got != readOnlyHint[srcFiles] {
 		t.Errorf("hint on a project rule file = %q, want %q", got, readOnlyHint[srcFiles])
@@ -226,7 +226,7 @@ func TestSeedPromptDanglingSymlinkIsOutside(t *testing.T) {
 	}
 	m := filesModel(t, memory.DocFile{
 		Path: link, Title: "AGENTS.md", Body: "", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "widgets", ProjectName: "widgets", ProjectDir: proj,
+		Provider: memory.ProviderAgents, Scope: "widgets", ProjectDir: proj,
 	})
 	if out := seedFor(t, m); strings.Contains(out, "edit the selected file") {
 		t.Errorf("prompt promises an edit through a dangling link out of the project:\n%s", out)
@@ -246,7 +246,7 @@ func TestSeedPromptWithNothingInReach(t *testing.T) {
 	}
 	m := filesModel(t, memory.DocFile{
 		Path: link, Title: "AGENTS.md", Body: "# rules\n", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "widgets", ProjectName: "widgets", ProjectDir: proj,
+		Provider: memory.ProviderAgents, Scope: "widgets", ProjectDir: proj,
 	})
 	out := seedFor(t, m)
 	if seedLine(out, "You can") != "" {
@@ -267,7 +267,7 @@ func TestFilesHintOnADeletedProjectIsTheRefusal(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	m := filesModel(t, memory.DocFile{
 		Path: filepath.Join(gone, "AGENTS.md"), Title: "AGENTS.md", Body: "# rules\n", Kind: memory.DocRules,
-		Provider: memory.ProviderAgents, Scope: "gone", ProjectName: "gone", ProjectDir: gone,
+		Provider: memory.ProviderAgents, Scope: "gone", ProjectDir: gone,
 	})
 	tm, _ := tea.Model(m).Update(textKey("e"))
 	if got := tm.(Model).status; !strings.Contains(got, "no longer exists") {

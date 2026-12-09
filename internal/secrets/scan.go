@@ -37,40 +37,168 @@ type rule struct {
 	name string
 	re   *regexp.Regexp
 	pii  bool
+	// pick, when set, returns the part of a match that is the finding, or ""
+	// for a match the pattern alone is too loose to trust. The first match it
+	// picks from is the finding.
+	pick func(match string) string
 }
 
 // rules are ordered most-specific first so a value is labelled by its precise
 // provider rule before the generic assignment rule can claim it.
 var rules = []rule{
-	{"aws-access-key-id", regexp.MustCompile(`AKIA[0-9A-Z]{16}`), false},
-	{"github-token", regexp.MustCompile(`gh[oprsu]_[0-9A-Za-z]{36}`), false},
-	{"github-fine-grained-pat", regexp.MustCompile(`github_pat_[0-9A-Za-z_]{22,}`), false},
-	{"anthropic-api-key", regexp.MustCompile(`sk-ant-[0-9A-Za-z_-]{20,}`), false},
-	{"openai-api-key", regexp.MustCompile(`sk-(?:proj|svcacct|admin)?-?[A-Za-z0-9]{20,}`), false},
-	{"stripe-secret-key", regexp.MustCompile(`[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`), false},
-	{"google-api-key", regexp.MustCompile(`AIza[0-9A-Za-z_-]{35}`), false},
-	{"slack-token", regexp.MustCompile(`xox[baprs]-[0-9A-Za-z-]{10,}`), false},
+	// AKIA is a long-term access key id, ASIA a temporary (STS) one. The other
+	// four-letter IAM prefixes (AROA, AIDA, …) name roles, users and policies,
+	// which are identifiers, not credentials, so they get no rule. ASIA is also
+	// an ordinary run of capitals, hence its word boundaries. No digit is asked
+	// for: about 1 real id in 28 has none (16 base32 characters), and the only
+	// text this costs is an all-capitals word of exactly 20 letters starting ASIA.
+	{name: "aws-access-key-id", re: regexp.MustCompile(`AKIA[0-9A-Z]{16}|\bASIA[0-9A-Z]{16}\b`)},
+	{name: "github-token", re: regexp.MustCompile(`gh[oprsu]_[0-9A-Za-z]{36}`)},
+	{name: "github-fine-grained-pat", re: regexp.MustCompile(`github_pat_[0-9A-Za-z_]{22,}`)},
+	{name: "anthropic-api-key", re: regexp.MustCompile(`sk-ant-[0-9A-Za-z_-]{20,}`)},
+	// A project, service-account or admin key carries "-" and "_" in its body;
+	// a legacy key does not. One class for both stopped at the first separator,
+	// so such a key was only ever an unnamed high-entropy string, or nothing
+	// when it was short.
+	// Two shapes. A key that stands alone may hold "-" and "_" in its body, which
+	// project and service-account keys do. The second shape is the rule as it was
+	// before (openAILegacy), kept whole so nothing it caught is lost: no boundary,
+	// and a body of letters and digits only. It still reads the "sk-" inside a
+	// word, so "task-" or "risk-" followed by 20 letters and digits is flagged,
+	// as it always was. openAIKey then drops a hyphenated name from the first.
+	{name: "openai-api-key", re: regexp.MustCompile(`\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|` + openAILegacy.String()), pick: openAIKey},
+	{name: "stripe-secret-key", re: regexp.MustCompile(`[sr]k_(?:live|test)_[A-Za-z0-9]{16,}`)},
+	{name: "google-api-key", re: regexp.MustCompile(`AIza[0-9A-Za-z_-]{35}`)},
+	{name: "slack-token", re: regexp.MustCompile(`xox[baprs]-[0-9A-Za-z-]{10,}`)},
 	// An app-level token has its own prefix, and its long hex tail keeps it under
 	// the entropy bar, so without a rule it passed all three layers.
-	{"slack-app-token", regexp.MustCompile(`\bxapp-\d+-[A-Z0-9]+-\d+-[A-Za-z0-9]{32,}\b`), false},
-	{"slack-webhook", regexp.MustCompile(`https://hooks\.slack\.com/services/[A-Za-z0-9/]+`), false},
-	{"url-credentials", regexp.MustCompile(`[a-z][a-z0-9+.-]*://[^\s:/@]*:[^\s/@]+@`), false},
-	{"private-key-block", regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----`), false},
-	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`), false},
+	{name: "slack-app-token", re: regexp.MustCompile(`\bxapp-\d+-[A-Z0-9]+-\d+-[A-Za-z0-9]{32,}\b`)},
+	{name: "slack-webhook", re: regexp.MustCompile(`https://hooks\.slack\.com/services/[A-Za-z0-9/]+`)},
+	{name: "url-credentials", re: regexp.MustCompile(`[a-z][a-z0-9+.-]*://[^\s:/@]*:[^\s/@]+@`)},
+	{name: "private-key-block", re: regexp.MustCompile(`-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----`)},
+	{name: "jwt", re: regexp.MustCompile(`eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`)},
 	// Prefixed provider tokens. The prefix is what makes each high-confidence, and
 	// it is why a BARE 32- or 64-hex value gets no rule: with no prefix it cannot be
 	// told from a git SHA or a file hash, which memories are full of. A named one
 	// (TWILIO_AUTH_TOKEN=…) is caught by the assignment rules below.
-	{"gitlab-token", regexp.MustCompile(`glpat-[0-9A-Za-z_-]{20,}`), false},
-	{"shopify-token", regexp.MustCompile(`shp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}`), false},
-	{"digitalocean-token", regexp.MustCompile(`do[opr]_v1_[a-f0-9]{64}`), false},
-	{"mailgun-api-key", regexp.MustCompile(`\bkey-[0-9a-f]{32}\b`), false},
-	{"twilio-api-key", regexp.MustCompile(`\bSK[0-9a-fA-F]{32}\b`), false},
-	{"huggingface-token", regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}\b`), false},
-	{"npm-token", regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`), false},
-	{genericRule, regexp.MustCompile(`(?i)([\w.-]*(?:secret|token|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)[\w.-]*)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=_-]{12,})`), false},
-	{"email-address", regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`), true},
-	{"card-number", regexp.MustCompile(`\b(?:\d[ -]?){13,16}\b`), true},
+	{name: "gitlab-token", re: regexp.MustCompile(`glpat-[0-9A-Za-z_-]{20,}`)},
+	{name: "shopify-token", re: regexp.MustCompile(`shp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}`)},
+	{name: "digitalocean-token", re: regexp.MustCompile(`do[opr]_v1_[a-f0-9]{64}`)},
+	{name: "mailgun-api-key", re: regexp.MustCompile(`\bkey-[0-9a-f]{32}\b`)},
+	{name: "twilio-api-key", re: regexp.MustCompile(`\bSK[0-9a-fA-F]{32}\b`)},
+	{name: "huggingface-token", re: regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}\b`)},
+	{name: "npm-token", re: regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`)},
+	{name: genericRule, re: regexp.MustCompile(`(?i)([\w.-]*(?:secret|token|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)[\w.-]*)["']?\s*[:=]\s*["']?([A-Za-z0-9/+=_-]{12,})`)},
+	{name: "email-address", re: regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`), pii: true},
+	// The pattern finds a whole run of digit groups; cardIn picks the card out of
+	// it, Luhn-checked. Without the check every 13 to 16 digit run was a card, and
+	// a millisecond timestamp or an order id is far more common in a memory. One
+	// random number in ten passes the check, so it thins those out; it does not
+	// end them.
+	{name: "card-number", re: regexp.MustCompile(`\b\d(?:[ -]?\d){12,}\b`), pii: true, pick: cardIn},
+}
+
+// openAILegacy is the openai-api-key rule as it stood before it read "-" and
+// "_" in a key's body.
+var openAILegacy = regexp.MustCompile(`sk-(?:proj|svcacct|admin)?-?[A-Za-z0-9]{20,}`)
+
+// openAIKey returns the key in a match of the openai-api-key rule, or "" when
+// the match is a name. The wider body class also fits a hyphenated name that
+// starts like a key ("sk-admin-dashboard-configuration-page-v2"). A generated
+// body has a digit and a capital letter in it: of 20 random characters about 1
+// in 30 has no digit and almost none has no capital, and real project keys run
+// past 100. So a match without both is a key only where the older,
+// separator-free shape still reads one inside it, which is exactly what was
+// flagged before.
+func openAIKey(m string) string {
+	digit, capital := false, false
+	for i := 0; i < len(m); i++ {
+		switch c := m[i]; {
+		case c >= '0' && c <= '9':
+			digit = true
+		case c >= 'A' && c <= 'Z':
+			capital = true
+		}
+	}
+	if digit && capital {
+		return m
+	}
+	return openAILegacy.FindString(m)
+}
+
+// cardShape is a card number as it sits at the front of a digit run: 13 to 16
+// digits, each optionally followed by one space or dash.
+var cardShape = regexp.MustCompile(`\b(?:\d[ -]?){13,16}\b`)
+
+// cardGroupMin is the shortest group a card is written in (4-4-4-4, 4-6-5,
+// 4-6-4), all but its last: in fours, a 15 digit card ends in a group of three.
+// A shorter group anywhere else belongs to a date or a time, not a card.
+const cardGroupMin = 4
+
+// cardIn returns the card number inside run, a run of digits in groups that
+// are one space or dash apart, or "" when it holds none.
+//
+// Two readings, because a run is often more than the card: "2026-12-08 4111
+// 1111 1111 1111" is one run. The first is cardShape from the run's start, the
+// reading this rule has always had. The second is every stretch of whole groups
+// that adds up to a card's length, so a date or a count written in front does
+// not hide the card behind it. Only the last group of a stretch may be shorter
+// than cardGroupMin. Either reading must pass the Luhn check.
+func cardIn(run string) string {
+	for _, m := range cardShape.FindAllString(run, -1) {
+		if luhnValid(m) {
+			return strings.TrimRight(m, " -")
+		}
+	}
+	// Group boundaries: start[i] is where group i begins, end[i] where it ends.
+	var start, end []int
+	for i := 0; i < len(run); i++ {
+		if run[i] == ' ' || run[i] == '-' {
+			continue
+		}
+		if i == 0 || run[i-1] == ' ' || run[i-1] == '-' {
+			start = append(start, i)
+			end = append(end, i)
+		}
+		end[len(end)-1] = i + 1
+	}
+	for i := range start {
+		digits := 0
+		for j := i; j < len(start); j++ {
+			size := end[j] - start[j]
+			if digits += size; digits > 16 {
+				break
+			}
+			if digits >= 13 && luhnValid(run[start[i]:end[j]]) {
+				return run[start[i]:end[j]]
+			}
+			if size < cardGroupMin {
+				break // a short group can end a card, not continue one
+			}
+		}
+	}
+	return ""
+}
+
+// luhnValid reports whether the digits in s pass the Luhn checksum every
+// payment card number carries; spaces and dashes between them are skipped.
+func luhnValid(s string) bool {
+	sum, n := 0, 0
+	for i := len(s) - 1; i >= 0; i-- {
+		c := s[i]
+		if c < '0' || c > '9' {
+			continue
+		}
+		d := int(c - '0')
+		if n%2 == 1 {
+			if d *= 2; d > 9 {
+				d -= 9
+			}
+		}
+		sum += d
+		n++
+	}
+	return n > 0 && sum%10 == 0
 }
 
 // segment is one unit of text handed to the rules, tagged with the 1-based source
@@ -101,6 +229,14 @@ func Scan(content string, scope Scope) []Finding {
 	// keeps line numbering intact, and team.sameContent normalises the same way,
 	// so a CRLF memory is already a real case elsewhere in the codebase.
 	content = strings.ReplaceAll(content, "\r\n", "\n")
+	// A no-break space is a space to every rule. Text pasted from a web page,
+	// a chat or a document carries one where a space was typed. Read as
+	// anything else, it hid the space the Authorization, curl and card-number
+	// rules match against, so a bearer token or a "-u user:pass" after one went
+	// through clean, and it glued a plain word to the key in front of it
+	// ("password:\u00a0required" was a finding). Findings carry no byte offsets,
+	// so replacing it moves nothing a finding reports.
+	content = strings.ReplaceAll(content, "\u00a0", " ")
 	type key struct {
 		rule string
 		line int
@@ -167,13 +303,10 @@ func scanSegments(segs []segment, scope Scope) []Finding {
 				}
 				continue
 			}
-			if m := r.re.FindString(seg.text); m != "" {
+			if m := firstMatch(r, seg.text); m != "" {
 				out = append(out, Finding{Rule: r.name, Line: seg.line, Match: redact(m)})
 				if !r.pii {
-					namedHit = true
-					if r.name != genericRule {
-						providerHit = true
-					}
+					namedHit, providerHit = true, true
 				}
 			}
 		}
@@ -219,9 +352,23 @@ func scanSegments(segs []segment, scope Scope) []Finding {
 	return out
 }
 
+// firstMatch returns the first match of r in text, or "" when there is none. A
+// rule with a pick reports what it picks out of the first match it accepts.
+func firstMatch(r rule, text string) string {
+	if r.pick == nil {
+		return r.re.FindString(text)
+	}
+	for _, m := range r.re.FindAllString(text, -1) {
+		if found := r.pick(m); found != "" {
+			return found
+		}
+	}
+	return ""
+}
+
 // The entropy layer catches what the pattern layers structurally cannot: a
 // blandly-named variable holding a raw generated value, matched by neither a
-// provider format nor a secret-ish identifier. Promote pushes to git, where a
+// provider format nor a secret-ish identifier. A promote pushes to git, where a
 // leaked credential is effectively permanent, so this is the one path where a
 // false negative cannot be walked back.
 //
@@ -414,23 +561,27 @@ func tokenLike(run string) bool {
 func logicalSegments(content string) []segment {
 	lines := strings.Split(content, "\n")
 	var segs []segment
-	cur, start, end := lines[0], 1, 1
+	// cur is built in a byte buffer and read from its end. As a string it was
+	// re-copied on every join and converted to runes on every line, so a long
+	// wrapped blob (a base64 attachment, a log dump) cost its whole length again
+	// for each of its lines: 20,000 lines took over twenty seconds.
+	cur, start, end := []byte(lines[0]), 1, 1
 	for i := 1; i < len(lines); i++ {
 		next := strings.TrimLeft(lines[i], " \t")
-		if strings.HasSuffix(cur, `\`) {
-			cur = strings.TrimSuffix(cur, `\`) + next
+		if n := len(cur); n > 0 && cur[n-1] == '\\' {
+			cur = append(cur[:n-1], next...)
 			end = i + 1
 			continue
 		}
-		if tokenLike(cur[len(cur)-tailRun(cur):]) && tokenLike(next[:headRun(next)]) {
-			cur += next
+		if tokenLike(string(cur[len(cur)-tailRun(cur, longWrapRun):])) && tokenLike(next[:headRun(next)]) {
+			cur = append(cur, next...)
 			end = i + 1
 			continue
 		}
-		segs = append(segs, segment{text: cur, line: start, end: end})
-		cur, start, end = lines[i], i+1, i+1
+		segs = append(segs, segment{text: string(cur), line: start, end: end})
+		cur, start, end = append(cur[:0:0], lines[i]...), i+1, i+1
 	}
-	return append(segs, segment{text: cur, line: start, end: end})
+	return append(segs, segment{text: string(cur), line: start, end: end})
 }
 
 // isWrapChar reports whether r can appear inside a wrapped credential — the
@@ -441,11 +592,15 @@ func isWrapChar(r rune) bool {
 		r == '+' || r == '/' || r == '=' || r == '_' || r == '-'
 }
 
-// tailRun counts the credential characters ending s.
-func tailRun(s string) int {
-	r := []rune(s)
+// tailRun counts the credential characters ending s, up to limit. Bytes are exact
+// here: the credential alphabet is ASCII, and no byte of a multibyte character
+// is in it, so the run stops at one just as it did when this read runes. The
+// cap is what keeps one long wrapped value linear: tokenLike asks nothing of a
+// run past longWrapRun, and counting further meant walking back through the
+// whole joined value for every line added to it.
+func tailRun(s []byte, limit int) int {
 	n := 0
-	for n < len(r) && isWrapChar(r[len(r)-1-n]) {
+	for n < len(s) && n < limit && isWrapChar(rune(s[len(s)-1-n])) {
 		n++
 	}
 	return n

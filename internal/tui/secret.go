@@ -44,6 +44,7 @@ type flaggedMemory struct {
 // scanned before any decision is asked for, so the user is never part-way through
 // approving a batch when a later scan turns up something.
 type batchScanFinishedMsg struct {
+	gen     int // Model.batchGen when the scan started: which armed batch it is for
 	clean   []batchItem
 	flagged []flaggedMemory
 	err     error
@@ -57,13 +58,14 @@ func (m Model) batchScanCmd(items []batchItem) tea.Cmd {
 	if m.scanPII {
 		scope = secrets.ScopeSecretsAndPII
 	}
+	gen := m.batchGen
 	return func() tea.Msg {
-		var res batchScanFinishedMsg
+		res := batchScanFinishedMsg{gen: gen}
 		for _, b := range items {
 			findings, err := team.ScanForSecrets(b.path, scope)
 			if err != nil {
 				// Don't promote anything we couldn't even scan.
-				return batchScanFinishedMsg{err: fmt.Errorf("%s: %v", b.title, err)}
+				return batchScanFinishedMsg{gen: gen, err: fmt.Errorf("%s: %v", b.title, err)}
 			}
 			if len(findings) == 0 {
 				res.clean = append(res.clean, b)
@@ -78,6 +80,11 @@ func (m Model) batchScanCmd(items []batchItem) tea.Cmd {
 // applyBatchScanResult opens the per-memory walk, or promotes straight away when
 // the scan had nothing to say.
 func (m Model) applyBatchScanResult(msg batchScanFinishedMsg) (tea.Model, tea.Cmd) {
+	if msg.gen != m.batchGen {
+		// The batch this scan was for was cancelled or replaced while it ran
+		// (esc, a reload that left no marks, a newer P). Nothing it found is acted on.
+		return m, nil
+	}
 	if msg.err != nil {
 		return m, m.setDanger("secret scan failed: " + msg.err.Error())
 	}
@@ -90,6 +97,15 @@ func (m Model) applyBatchScanResult(msg batchScanFinishedMsg) (tea.Model, tea.Cm
 			m.setDanger(batchSecretSummary(msg.flagged)+" — promoting anyway"),
 			m.promoteBatchCmd(all, 0, len(msg.flagged)),
 		)
+	}
+	if m.mode != modeNormal {
+		// Another view opened while the scan ran. The walk below would take the
+		// screen from it, so nothing is asked and nothing is promoted. The batch
+		// is disarmed like a cancelled one; the marks stay for the next P. The
+		// result is known to be for the current batch (checked above), so a
+		// newer batch's scope picker is never what gets cleared here.
+		m.disarmBatch()
+		return m, m.setDanger(batchSecretSummary(msg.flagged) + scanHeld)
 	}
 	// block / block-strict — ask about each flagged memory in turn.
 	m.scanAccepted = msg.clean
@@ -162,13 +178,20 @@ func (m Model) applyScanResult(msg scanFinishedMsg) (tea.Model, tea.Cmd) {
 		return m, m.setDanger("secret scan failed: " + msg.err.Error())
 	}
 	if len(msg.findings) == 0 {
-		return m, m.promoteCmd(msg.path, msg.placement, false)
+		return m, m.promoteCmd(msg.path, msg.placement, false, "")
 	}
 	if m.scanAction == "warn" {
+		found := secretSummary(msg.findings)
 		return m, tea.Batch(
-			m.setDanger(secretSummary(msg.findings)+" — promoting anyway"),
-			m.promoteCmd(msg.path, msg.placement, false),
+			m.setDanger(found+" — promoting anyway"),
+			m.promoteCmd(msg.path, msg.placement, false, found),
 		)
+	}
+	if m.mode != modeNormal {
+		// Another view opened while the scan ran (a new memory's title, the
+		// palette). The dialog below would replace it and its keys would land
+		// on the wrong question, so nothing is asked and nothing is promoted.
+		return m, m.setDanger(secretSummary(msg.findings) + scanHeld)
 	}
 	// block / block-strict — hold the scanned path/placement for the user's call.
 	m.secretFindings = msg.findings
@@ -192,7 +215,7 @@ func (m Model) updateSecretWarn(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			// memories while its singular form said "possible secret".
 			abandoned := batchSecretSummary(m.scanFlagged)
 			m.scanFlagged, m.scanAccepted, m.secretFindings = nil, nil, nil
-			m.batchItems = nil
+			m.disarmBatch()
 			m.scanIdx, m.scanSkipped, m.scanOverrode, m.secretTitle = 0, 0, 0, ""
 			return m, m.setCancel("batch cancelled — " + abandoned)
 		case "n":
@@ -220,10 +243,14 @@ func (m Model) updateSecretWarn(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeNormal
 		path, placement := m.secretPath, m.secretPlacement
 		m.secretFindings = nil
-		return m, m.promoteCmd(path, placement, true)
+		return m, m.promoteCmd(path, placement, true, "")
 	}
 	return m, nil
 }
+
+// scanHeld ends the status line for a flagged promote that was not asked about
+// because another view was open when its scan came back.
+const scanHeld = " — not promoted; press P again"
 
 // secretSummary is the one-line footer form used by the warn policy.
 func secretSummary(fs []secrets.Finding) string {

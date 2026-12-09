@@ -10,6 +10,12 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/memory"
 )
 
+// promote promotes one memory the way the TUI does: a one-item PromoteBatch
+// (promoteCmd), here with no clone dirs, so every other project counts.
+func promote(memPath, placement string) (pushed bool, err error) {
+	return PromoteBatch([]PromoteItem{{Path: memPath, Placement: placement}})
+}
+
 func TestPlacementPath(t *testing.T) {
 	if p, err := placementPath("global", "x.md"); err != nil || p != filepath.Join("global", "x.md") {
 		t.Errorf("global: p=%q err=%v", p, err)
@@ -55,7 +61,7 @@ func TestPromote(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pushed, err := Promote(memPath, "github.com/acme/app")
+	pushed, err := promote(memPath, "github.com/acme/app")
 	if err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
@@ -98,7 +104,7 @@ func TestPromote(t *testing.T) {
 
 	// Re-promoting unchanged content is a no-op (no new commit).
 	before := headSHA(t, teamDir)
-	if _, err := Promote(memPath, "github.com/acme/app"); err != nil {
+	if _, err := promote(memPath, "github.com/acme/app"); err != nil {
 		t.Fatalf("re-Promote: %v", err)
 	}
 	if after := headSHA(t, teamDir); after != before {
@@ -138,12 +144,12 @@ func TestPromoteRefusesGlobalCollision(t *testing.T) {
 	write(a, "# A\n\nalpha\n")
 	write(b, "# B\n\nbeta\n")
 
-	if _, err := Promote(a, "global"); err != nil {
+	if _, err := promote(a, "global"); err != nil {
 		t.Fatalf("promote A: %v", err)
 	}
 	// A different memory with the same basename promoted to the same global path
 	// must be refused, not silently overwrite A.
-	if _, err := Promote(b, "global"); err == nil {
+	if _, err := promote(b, "global"); err == nil {
 		t.Error("expected a collision error promoting a different note.md to global")
 	}
 	// The refused promote happened before any write, so B's local file is untouched.

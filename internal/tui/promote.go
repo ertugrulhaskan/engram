@@ -6,24 +6,31 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
 
-// promoteFinishedMsg reports the outcome of a background Promote. override
-// travels with it so the toast can say the secret-scan block was overridden.
+// promoteFinishedMsg reports the outcome of a background promote. override
+// travels with it so the toast can say the secret-scan block was overridden,
+// and flagged so it can say what the scan found when the policy is warn: that
+// promote goes ahead without a dialog, and its result toast replaces the
+// warning shown while the push ran.
 type promoteFinishedMsg struct {
 	pushed   bool
 	override bool
-	count    int // memories promoted in one commit; 0 or 1 = the single-memory wording
-	skipped  int // flagged memories the user declined during the scan walk
-	overrode int // flagged memories the user included anyway — never left unsaid
+	flagged  string // the scan's one-line finding under the warn policy, else ""
+	count    int    // memories promoted in one commit; 0 or 1 = the single-memory wording
+	skipped  int    // flagged memories the user declined during the scan walk
+	overrode int    // flagged memories the user included anyway — never left unsaid
 	err      error
 }
 
-// promoteCmd runs team.Promote off the UI thread. Promote keeps git output
+// promoteCmd runs a one-item team.PromoteBatch off the UI thread, with the item's
+// clone dirs attached. It keeps git output
 // captured, so it never disturbs the alt-screen — no tea.ExecProcess takeover is
 // needed; a push that needs interactive credentials simply reports pushed=false.
-func (m Model) promoteCmd(path, placement string, override bool) tea.Cmd {
+func (m Model) promoteCmd(path, placement string, override bool, flagged string) tea.Cmd {
+	projs := m.snapshotProjects()
 	return func() tea.Msg {
-		pushed, err := team.Promote(path, placement)
-		return promoteFinishedMsg{pushed: pushed, override: override, err: err}
+		item := team.PromoteItem{Path: path, Placement: placement, CloneDirs: cloneDirs(resolveTargets(projs), placement)}
+		pushed, err := team.PromoteBatch([]team.PromoteItem{item})
+		return promoteFinishedMsg{pushed: pushed, override: override, flagged: flagged, err: err}
 	}
 }
 
@@ -37,7 +44,7 @@ func (m Model) updatePromoteScope(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// by the next promote — including a single-memory one, which reads
 		// m.batchItems first — and promote memories the user did not select.
 		m.mode = modeNormal
-		m.batchItems = nil
+		m.disarmBatch()
 		return m, m.setCancel("cancelled")
 	case "up", "k", "down", "j", "tab":
 		navigable := m.promoteKey != ""
@@ -63,7 +70,7 @@ func (m Model) updatePromoteScope(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			placement = m.promoteKey
 		}
 		if m.scanAction == "off" {
-			return m, m.promoteCmd(m.promotePath, placement, false)
+			return m, m.promoteCmd(m.promotePath, placement, false, "")
 		}
 		return m, m.scanCmd(m.promotePath, placement) // scan first; policy applied on the result
 	}
@@ -161,4 +168,23 @@ func (m Model) scopeModal() string {
 	bleed[len(lines)] = t.Bg2
 	lines = append(lines, m.dlgFooter(cw, t.Warn, []dialogAction{{"esc cancel", false}, {"↵ promote", true}}))
 	return m.frameLines(lines, cw, t.Warn, bleed)
+}
+
+// cloneDirs returns the memory dirs of the local projects whose key is the
+// placement's, the other clones of that repo (pull syncs every one of them, see
+// team.applyPull). "global" and an empty placement have no clones, and a project
+// with no key never matches: team.PromoteItem treats an empty list as "keep the
+// old store copy", the safe side. The promoting memory's own dir may be in the
+// list; the team package ignores it.
+func cloneDirs(targets []team.ProjectTarget, placement string) []string {
+	if placement == "" || placement == "global" {
+		return nil
+	}
+	var dirs []string
+	for _, t := range targets {
+		if t.Key == placement && t.MemoryDir != "" {
+			dirs = append(dirs, t.MemoryDir)
+		}
+	}
+	return dirs
 }

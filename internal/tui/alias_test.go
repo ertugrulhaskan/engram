@@ -287,7 +287,7 @@ func TestAliasRefusedWhenTaken(t *testing.T) {
 	stale := filepath.Join(t.TempDir(), "gone", "memory")
 	cfg := loadCfg()
 	cfg.ProjectAliases = map[string]string{stale: "acme-app"}
-	if err := config.Save(cfg); err != nil {
+	if err := writeConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	got.aliases, got.aliasDropped = team.CleanAliases(cfg.ProjectAliases)
@@ -370,7 +370,7 @@ func TestAliasClearWorksOnARefusedProject(t *testing.T) {
 	}
 	m.rows[m.cursor].item.ProjectDir = home
 	// Seeded the way a hand edit would, bypassing actionAlias's own guards.
-	if err := config.Save(config.Config{ProjectAliases: map[string]string{memDir: "personal"}}); err != nil {
+	if err := writeConfig(config.Config{ProjectAliases: map[string]string{memDir: "personal"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
@@ -637,11 +637,14 @@ func TestBareAliasNamesADroppedEntry(t *testing.T) {
 // >alias could report "entries were ignored" about an entry that was just
 // removed or replaced.
 func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
+	// Its own config dir: this test seeds the file with writeConfig, which
+	// replaces every setting. Without the redirect it did that to the real one.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := ready(t)
 	memDir := remoteless(t, &m)
 	// Seeded the way a hand edit would: a space is not a valid alias, so
 	// CleanAliases drops the entry and the poll would report it.
-	if err := config.Save(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
+	if err := writeConfig(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
@@ -660,7 +663,7 @@ func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
 	}
 
 	// The set path, replacing a malformed entry with a valid one.
-	if err := config.Save(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
+	if err := writeConfig(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
@@ -687,5 +690,33 @@ func TestNewAdoptsTheDroppedAliasList(t *testing.T) {
 	}
 	if len(m.aliases) != 0 {
 		t.Errorf("aliases after New = %v; want none, the entry was ignored", m.aliases)
+	}
+}
+
+// A promote carries the memory dirs of the other clones of its project, from the
+// same key map pull uses: only dirs whose key equals a project placement, never
+// for "global", and never from a project with another key or none.
+func TestPromoteItemsCarryCloneDirsOnlyForProjectPlacements(t *testing.T) {
+	const key = "github.com/acme/app"
+	targets := []team.ProjectTarget{
+		{Key: key, MemoryDir: "/a/memory"},
+		{Key: key, MemoryDir: "/b/memory"},
+		{Key: "github.com/acme/other", MemoryDir: "/c/memory"},
+		{Key: "alias/acme", MemoryDir: "/d/memory"},
+		{Key: "", MemoryDir: "/e/memory"},
+	}
+	got := promoteItems([]batchItem{
+		{path: "/a/memory/x.md", placement: key},
+		{path: "/a/memory/y.md", placement: "global"},
+		{path: "/e/memory/z.md", placement: "github.com/acme/none"},
+	}, targets)
+	want := [][]string{{"/a/memory", "/b/memory"}, nil, nil}
+	for i, w := range want {
+		if !reflect.DeepEqual(got[i].CloneDirs, w) {
+			t.Errorf("item %d (%s) CloneDirs = %v, want %v", i, got[i].Placement, got[i].CloneDirs, w)
+		}
+	}
+	if d := cloneDirs(targets, ""); d != nil {
+		t.Errorf("empty placement got %v, want none", d)
 	}
 }

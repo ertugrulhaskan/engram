@@ -1,21 +1,21 @@
 # Regenerating the README screenshot
 
 `../tui.png` is a real capture of the TUI over the staged, fictional demo data
-in `setup.sh` — an imaginary AI product ("nimbus"), its eval harness, and the
-memories, plans and instruction files a team would actually accumulate around
-them. Every project, path and dashboard name is made up. Re-run it after any UI
-change so the screenshot never drifts from the app.
+in `setup.sh` — an imaginary agent platform (a runner, a web console and a docs
+search), and the memories, plans and instruction files a team would actually
+accumulate around them. Every project, path and name in it is made up. Re-run it after
+any UI change so the screenshot never drifts from the app.
 
 Requires [vhs](https://github.com/charmbracelet/vhs) (`brew install vhs`).
 
 ```sh
 cd docs/demo
 # Stamp the version. A plain `go build` leaves it empty, and the header then
-# shows a long VCS pseudo-version (v0.2.2-0.2026…) that gets clipped mid-string
-# in the capture. Defaults to the latest release tag; at release time that tag
-# does not exist yet, so set VERSION to the one you are about to cut. The
-# `:?` guard matters — a shallow clone or a fork with no tags fetched would
-# otherwise stamp an empty string and silently bring the pseudo-version back.
+# shows `engram dev`, which is not what a release shows. Defaults to the latest
+# release tag; at release time that tag does not exist yet, so set VERSION to
+# the one you are about to cut. The `:?` guard matters — a shallow clone or a
+# fork with no tags fetched would otherwise stamp an empty string and the
+# capture would silently say `dev`.
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null)}"
 go build -ldflags "-s -w -X main.version=${VERSION:?no release tag — set VERSION=vX.Y.Z}" -o engram ../..
 bash setup.sh              # stage the fictional demo home
@@ -54,7 +54,7 @@ was caught only by looking at a capture rather than trusting it:
   three project `CLAUDE.md` files unreadable and `files` silently drops from 7 to
   4. Always re-run `setup.sh` immediately before capturing.
 
-The tape selects the "RAG pipeline defaults" memory (`Down 4`). **`Down` steps
+The tape selects the "Embedding + chunking defaults" memory (`Down 6`). **`Down` steps
 between memory rows only** — project headers and the blank row between groups are
 skipped — so count memories, not screen lines. Within a project, **memories sort
 by type (project, feedback, user, reference) and then alphabetically by title**;

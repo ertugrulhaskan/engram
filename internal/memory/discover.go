@@ -30,6 +30,18 @@ type projectEntry struct {
 // result, one returns the docs it already has, and Signature returns "" rather
 // than the hash of nothing. Each keeps its own os.IsNotExist branch.
 func eachProject(projectsRoot string, fn func(projectEntry)) error {
+	return eachMemoryDir(projectsRoot, func(memDir, encoded string) {
+		dir := decodeProjectPath(encoded)
+		fn(projectEntry{MemoryDir: memDir, Dir: dir, Name: filepath.Base(dir)})
+	})
+}
+
+// eachMemoryDir is eachProject without the decode: the memory directory and the
+// still-encoded folder name. Signature runs on every poll tick and needs only
+// the directory, and decoding a name walks the filesystem down from "/" (a
+// ReadDir per path segment), which is not what a cheap fingerprint should pay
+// per project every two seconds.
+func eachMemoryDir(projectsRoot string, fn func(memDir, encoded string)) error {
 	entries, err := os.ReadDir(projectsRoot)
 	if err != nil {
 		return err
@@ -45,8 +57,7 @@ func eachProject(projectsRoot string, fn func(projectEntry)) error {
 		if info, err := os.Stat(memDir); err != nil || !info.IsDir() {
 			continue
 		}
-		dir := decodeProjectPath(e.Name())
-		fn(projectEntry{MemoryDir: memDir, Dir: dir, Name: filepath.Base(dir)})
+		fn(memDir, e.Name())
 	}
 	return nil
 }
@@ -119,8 +130,8 @@ func Signature(root string) (string, error) {
 	}
 
 	h := fnv.New64a()
-	err := eachProject(root, func(p projectEntry) {
-		files, err := os.ReadDir(p.MemoryDir)
+	err := eachMemoryDir(root, func(memDir, _ string) {
+		files, err := os.ReadDir(memDir)
 		if err != nil {
 			return
 		}
@@ -131,7 +142,7 @@ func Signature(root string) (string, error) {
 			// os.Stat, not DirEntry.Info: Info is an lstat, so for a symlinked
 			// memory it fingerprinted the link itself and an edit to the target
 			// never triggered a reload. parseFile already follows the link.
-			full := filepath.Join(p.MemoryDir, f.Name())
+			full := filepath.Join(memDir, f.Name())
 			info, err := os.Stat(full)
 			if err != nil {
 				continue

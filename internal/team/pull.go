@@ -17,7 +17,7 @@ type ProjectTarget struct {
 	MemoryDir string
 }
 
-// PullResult summarizes a Pull.
+// PullResult summarizes a pull: what PullPlan would do, or what PullApply did.
 type PullResult struct {
 	Placed    int // new team memories written into a matching local project
 	Updated   int // existing local copy fast-forwarded to the store (local was unchanged since sync)
@@ -29,35 +29,12 @@ type PullResult struct {
 	Demoted   int // the owner's own withdrawn copies reset to scope:personal — kept, not deleted
 }
 
-// Pull fetches the team store and copies project-scoped team memories into the
-// matching local projects' memory dirs. It never overwrites a differing local file
-// (that's a conflict for the user to resolve); identical files are no-ops; memories
-// with no matching local project are skipped. A global-scoped memory is never
-// *placed* — it belongs to no project, so the store is its home until the user
-// promotes it into one — but a local copy the user already holds is reconciled
-// with the same direction-aware safety as a project memory. Touched MEMORY.md
-// indexes are reconciled. Matching is by engram.id, not filename.
-func Pull(targets []ProjectTarget) (PullResult, error) {
-	storeMu.Lock()
-	defer storeMu.Unlock()
-	dir, err := storeReady()
-	if err != nil {
-		return PullResult{}, err
-	}
-	if err := fetchStore(dir); err != nil {
-		return PullResult{}, err
-	}
-	res, err := applyPull(dir, targets, true)
-	if err == nil {
-		flushStore(dir)
-	}
-	return res, err
-}
-
-// PullPlan fetches the team store and returns the accounting a Pull would
+// PullPlan fetches the team store and returns the accounting PullApply would
 // produce — same walk, same decisions — without writing anything to a local
-// memory dir. The fetch itself is safe pre-confirm: it only fast-forwards the
-// store's cache repo, never local files.
+// memory dir. The fetch itself is safe pre-confirm: it updates only the store's
+// cache repo (fast-forwarding it, or rebasing a commit a failed push left
+// behind onto the remote; see syncStore), never a local memory file, and it
+// never pushes.
 func PullPlan(targets []ProjectTarget) (PullResult, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -74,6 +51,15 @@ func PullPlan(targets []ProjectTarget) (PullResult, error) {
 // PullApply is the write half of a confirmed plan: the same walk with writes
 // on, against the store state PullPlan already fetched — no second fetch, so
 // the accounting the user confirmed is the accounting that is applied.
+//
+// It copies project-scoped team memories into the matching local projects'
+// memory dirs. It never overwrites a differing local file (that's a conflict for
+// the user to resolve); identical files are no-ops; memories with no matching
+// local project are skipped. A global-scoped memory is never *placed* — it
+// belongs to no project, so the store is its home until the user promotes it
+// into one — but a local copy the user already holds is reconciled with the same
+// direction-aware safety as a project memory. Touched MEMORY.md indexes are
+// reconciled. Matching is by engram.id, not filename.
 func PullApply(targets []ProjectTarget) (PullResult, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -112,8 +98,10 @@ func fetchStore(dir string) error {
 
 // applyPull walks the fetched store and either applies (write=true) or only
 // counts (write=false) what a pull would do. Plan and apply share every
-// decision path — the write flag gates exactly the mutations — so a confirmed
-// plan can never disagree with its apply.
+// decision path — the write flag gates exactly the mutations — so the two
+// decide the same thing for every memory. The apply counts a write only once
+// it succeeded, so its totals can come in under the plan's when a local write
+// fails (a read-only dir, a full disk); that file is left for the next pull.
 func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, error) {
 	var res PullResult
 	byKey := make(map[string][]string, len(targets))
@@ -130,6 +118,7 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 	projectsRoot := filepath.Join(dir, "projects")
 	touched := map[string]bool{}
 	localByID := map[string]map[string]string{} // memDir -> (engram id -> local path)
+	placedIDs := map[string]map[string]bool{}   // memDir -> ids this walk placed there
 
 	// applyExisting reconciles one existing local copy against its store copy — the
 	// three-way decision (fast-forward / ahead / conflict / up-to-date) both the
@@ -205,6 +194,21 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 				applyExisting(memDir, localPath, teamRaw)
 				return
 			}
+			// One id stored under two names in this project folder is one memory,
+			// so it gets one local file: the first copy the walk meets. The second
+			// is neither placed again nor a conflict. Tracked apart from ids, which
+			// is the local dir as it was read, so the plan (which writes nothing)
+			// and the apply skip the same copy.
+			//
+			// The first, not the newest: applyExisting and the badges track the
+			// first same-project copy in this same order. Placing a newer one
+			// would have the next pull fast-forward it back to the older. A store
+			// in this state is what a rename left before promote cleaned up after
+			// itself; the next promote by whoever promoted the old-named copy
+			// last removes it, if nobody has changed it since (accountedFor).
+			if placedIDs[memDir][meta.ID] {
+				return
+			}
 		}
 		// New to this project — place it, unless the filename is taken by a different
 		// local memory (never clobber a personal file).
@@ -212,6 +216,15 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 		if _, err := os.Stat(dest); err == nil {
 			res.Conflicts++
 			return
+		}
+		// Claimed before the write, which only the apply attempts: a write that
+		// fails must not hand the id to the next copy of it, a file the plan
+		// never listed. The next pull tries this same copy again.
+		if meta.ID != "" {
+			if placedIDs[memDir] == nil {
+				placedIDs[memDir] = map[string]bool{}
+			}
+			placedIDs[memDir][meta.ID] = true
 		}
 		if write {
 			if err := os.MkdirAll(memDir, 0o755); err != nil {
@@ -399,7 +412,7 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 	return res, nil
 }
 
-// pullAction is what Pull should do with a local team memory that differs from
+// pullAction is what a pull should do with a local team memory that differs from
 // its store copy, decided from the local file's recorded base anchor.
 type pullAction int
 

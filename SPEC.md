@@ -127,7 +127,6 @@ type Project struct {
     Name      string // friendly (basename of decoded path)
     Dir       string // decoded absolute project dir (best-effort)
     MemoryDir string // .../memory
-    Remote    string // git remote URL — Phase 2, empty in Phase 1
 }
 
 // DocFile is a read-only instruction file surfaced in the /files source
@@ -138,7 +137,7 @@ type DocFile struct {
     Kind              DocKind     // "rules" (the instruction files) | "index" (MEMORY.md)
     Provider          DocProvider // "claude" | "agents" | "gemini" | "copilot"
     Scope             string      // "global" or the project name
-    ProjectName, ProjectDir, MemoryDir string
+    ProjectDir, MemoryDir string    // "" for a global doc
     Modified          time.Time
 }
 // Kind and Provider are deliberately separate dimensions: every instruction file
@@ -283,7 +282,8 @@ unparseable (`ErrUnparseable`; an empty file counts as absent, there being nothi
 to protect), so every writer — `>alias`, the theme keys, the seeded
 settings file — refuses rather than replacing the user's settings with defaults, and
 says so. Its counterpart is that engram must not be able to *create* such a file:
-`config.Save` writes a temp file beside the target and renames it over, because
+the write under `config.Update` (`save`) puts a temp file beside the target and renames
+it over, because
 `os.WriteFile` truncates before it writes and this file is written on every `1`/`2`/`3`
 keypress and every `>alias` — interrupted between the two, it would leave a half-object
 that `Read` reports as `ErrUnparseable` and startup treats as fatal, and the repair that
@@ -405,9 +405,9 @@ before this release) simply falls back to the direction-less `unknown`, and a di
 fails to line up degrades to a conservative conflict — never a silent overwrite.
 
 `id` is the **durable identity**: a memory keeps it across slug renames and
-edits, so a renamed promotion *updates* its team copy instead of orphaning it
-and creating a duplicate, and the same memory is matched across machines even if
-a teammate's local filename differs. The slug (`<slug>.md`) is just the
+edits, so a renamed promotion *moves* its team copy (the old-named file is removed in
+the same commit) instead of orphaning it and creating a duplicate, and the same memory
+is matched across machines even if a teammate's local filename differs. The slug (`<slug>.md`) is just the
 filename. The id is assigned once, on the first promote.
 
 ### Operations
@@ -436,6 +436,57 @@ filename. The id is assigned once, on the first promote.
   for a `>resolve`. Without this, promoting a stale copy replaced the teammate's edit
   and re-stamped the anchor, so the badges hid what was lost.
 
+  **A rename moves the store copy.** After the new-named copy is written, any other
+  file in the *same store folder* that carries the memory's id is removed in the same
+  commit (`renamedFrom`). Left there, it stayed at its old content, the store held two
+  versions of one id, and two edits later every promote was refused as diverged. Two
+  things are not a rename and are left alone: a copy of the id under the other scope
+  (`global/` and `projects/<key>/`), and an old name that still exists as its own file
+  beside the promoted memory (`cp a.md b.md` copies the id, and `a.md` is still a
+  memory the user has shared). And the copy has to be one this promote can account for
+  (`accountedFor`): it holds the content being promoted or the content the local file
+  was last synced to, or it is still exactly what the promoter's own earlier promote
+  wrote (its `engram.owner` is the promoter *and* its stamped digest still matches its
+  text; the owner alone would also match a teammate's plain-git edit, which changes
+  the text and nothing else). The overwrite guard does not cover this, because
+  `relationOf` answers `synced` as soon as the local content equals *any* store copy;
+  in a store that already holds both names, the old-named copy may carry a teammate's
+  edit, and that copy stays. Only a file git tracks is removed, so the removal can
+  always be undone from history; a promote that fails restores the removed file.
+
+  Two consequences are accepted. The store name follows whoever promoted last: pull
+  matches by id, so a teammate keeps their own file name for a memory someone renamed,
+  and their next promote moves the store copy back to that name. The store still holds
+  one copy and no edit is lost on either side. And deleting one of two local files that
+  share an id (made with `cp`) reads as a rename on the next promote of the other, so
+  the deleted file's store copy goes without a tombstone; to every teammate the two
+  were already one memory.
+
+  **A copy gets its own id** (`copiedFrom`). Promoting a file whose id the store holds
+  in the same folder under another name, and not under this file's name, while a
+  local file of that other name still carries the id, gives this file a new id and
+  drops the sync anchor it copied: it is a memory of its own, and the store keeps one
+  file per id. The file the store already knows by name keeps the id. Not a copy: an
+  old name that is gone locally or now holds a different memory (a rename), the id
+  under the other scope (a second placement), and a store that already holds the id
+  under this file's name too (shared under it before; a new id would be refused as a
+  different memory at that path).
+
+  **Another project counts too** (`heldElsewhere`). "Still a local file" is also true
+  when a different project's memory folder under the same projects root holds a file of
+  that old name with the same id: `cp` of a shared memory into project B, promoted from
+  B, would otherwise read A's `a.md` as gone and delete its store copy. `renamedFrom`
+  then leaves that store copy alone and `copiedFrom` gives the file a new id. If those
+  folders cannot be listed, or the promoted file is not in a `<project>/memory/` folder,
+  the answer is "unknown": the store copy is kept, and the file is not called a copy, so
+  it keeps its id. The exception is a clone of the same repository: the TUI
+  passes the memory dirs of the other projects with the placement's key
+  (`PromoteItem.CloneDirs`, the key map Pull uses), and a holder in one of those is
+  skipped, because Pull keeps a clone in step by id and its old-named file follows the
+  rename. `global/` has no clones, so the list is ignored there, and an empty list
+  means every other project counts. A global memory held in two projects is therefore
+  always a copy, and renaming one leaves the old team file.
+
   **Every memory in a batch is scanned**, not just the first — a batch must not become
   a way to walk a credential past the guard. Flagged memories are decided one at a
   time: `y` includes, `n` skips (leaving that one personal), `esc` abandons the batch.
@@ -445,8 +496,9 @@ filename. The id is assigned once, on the first promote.
   and is never left unsaid.
 - **withdraw** *(the reverse of promote; `>withdraw`, owner-only)* — remove **every**
   copy of the memory from the store (matched by `engram.id` across `global/` and
-  `projects/**`; one id can sit at two paths after a rename or a re-promote under
-  another placement, and removing only one left the other readable), record its id in a
+  `projects/**`; one id can sit at two paths after a re-promote under another
+  placement, a local copy of the file, or a rename promoted by a release before 0.8.0,
+  and removing only one left the other readable), record its id in a
   `.engram-withdrawn` **tombstone ledger**, and reset the local `engram.scope` to
   personal (keeping the id) **only once the push lands**. Withdraw is all-or-nothing:
   if the remote can't be reached, refuses the push or has diverged, its own commit is
@@ -533,7 +585,14 @@ filename. The id is assigned once, on the first promote.
   `engram.project: global`) gets the same anchor-driven decision, but a global
   memory with no local copy is never *placed* — it belongs to no project, so the
   store stays its home until the user promotes it into one, and it is not counted
-  as skipped.
+  as skipped. One id stored under two names in one project folder is placed once:
+  the first copy in walk order, which is the copy later pulls and the badges track.
+  The id is claimed before the write, so a write that fails places nothing for it
+  rather than the other copy, which the confirmed plan never listed.
+  A store whose first publish never landed (the clone holds the scaffold commit, the
+  remote has no branch) is not an error: the missing branch is nothing to fetch, and
+  the confirmed pull publishes what the clone holds (`upstreamUnpublished`). An
+  unreachable remote still fails the pull.
 - **resolve** *(`>resolve`)* — reconcile a `conflict` / `unknown` (or, by hand, a
   `behind`) memory. engram writes the two versions' **shared content** (Claude frontmatter + body,
   engram block excluded) into a temp file bracketed by git-style markers
@@ -588,11 +647,20 @@ effectively permanent. So before a push, engram scans the memory
 file) and applies a configured policy:
 
 - `secretScanAction`: `block` (default — modal with the redacted findings and a
-  `y` override) · `block-strict` (no override) · `warn` (footer note, promote) ·
+  `y` override) · `block-strict` (no override) · `warn` (footer note, promote; the
+  promote's result line repeats the finding) ·
   `off` (skip). Mechanism lives in `internal/secrets`/`internal/team`; the policy
-  (which action) lives in the TUI. A scan error blocks (fails closed).
+  (which action) lives in the TUI. A scan error blocks (fails closed). The scan runs
+  off the UI thread, so its result can arrive after another view has opened: under
+  `block`/`block-strict` the dialog is then not shown and **nothing is promoted**; the
+  status line says to press `P` again. (A pull check that lands the same way is
+  dropped with a "press `p` again" line, never applied.) The palette and the filter
+  draw their own key hints where the status line goes, so a status set while one of
+  them is open is held without a timer (`statusHeld`) and `Update` starts its two
+  seconds when that view closes; a status the closing action sets itself is newer and
+  replaces it.
 - `secretScanScope`: `secrets` (default — keys/tokens/private keys) · `secrets+pii`
-  (also emails and card-like numbers; noisier).
+  (also emails and card numbers: 13–16 digits that pass the Luhn check; noisier).
 - `scanRoots`: extra directories to look for projects in (§8.2).
 - `projectAliases`: memory dir → alias, for projects with no git remote; set with
   `>alias <name>`, cleared with `>alias -` (the alias fallback under "Project identity
@@ -608,10 +676,23 @@ key formats, JWTs, `scheme://user:pass@` URLs) regardless of the variable name;
 `access_key`/`private_key`/`client_secret` before a `=`/`:`, so framework env vars
 (`REACT_APP_…`, `VITE_…`, `NEXT_PUBLIC_…`, `NUXT_…`) are caught whatever the prefix.
 The name layer has two value rules: a base64-shaped value of 12+ characters, and
-(`assign.go`) a value of 8+ characters running to the next space or quote that mixes a
-letter with a digit or symbol — the password shape the first rule's alphabet cannot
-see — under a key that also counts `credential` or a `pass`/`pwd`/`pw` segment
-(`DB_PASS`, `pw:`, not `bypass`). Both skip references and placeholders (`${VAR}`, `process.env.X`,
+(`assign.go`) a value of 6+ characters that mixes a letter with a digit or symbol — the
+password shape the first rule's alphabet cannot see — under a key that also counts
+`credential` or a `pass`/`pwd`/`pw` segment (`DB_PASS`, `pw:`, not `bypass`). The value
+runs to the next ASCII space, tab or line break; one opened by a quote or by a code
+span's backtick ends at that same character, so the others and `*` can be part of it,
+but a space still ends it first (a quoted passphrase is judged on its first word: read
+whole, quoted prose with a digit in it would be flagged), and an unquoted one ends at
+any quote or backtick. A no-break space (U+00A0) is a plain space to every rule: `Scan`
+replaces it before any rule runs, so it ends a value, and `Bearer`, `curl -u` and a
+card number written with one are found. Any other Unicode space does not end a value
+(pasted text has one after "Password:" where a space was); when the value read that
+way is not a secret, it is read once more from the first character that is not a
+space, and a quote or backtick there opens the value as it would after a plain space.
+An opening quote that never closes is read as unquoted. A code span under the bare word `pass` is not read: in notes that is prose
+("second pass: `>pull`"), which a measurement over real notes showed and nothing else.
+Every key on the line is tried, including one that sits inside another key's value
+(`Note: password=…`, a URL's `?token=…`). Both skip references and placeholders (`${VAR}`, `process.env.X`,
 `config.apiKey`, `<your-token>`, `xxxx`, and an identifier-shaped value — CONSTANT_CASE
 or dotted — that names the secret word with no digit, like `DB_PASSWORD_FROM_VAULT`),
 each matched by its whole shape rather than a substring, so config and code that merely
@@ -727,40 +808,46 @@ land in; the store is its home until the user promotes it into one.
 
 ```
 engram/
-    main.go                  # entry point: discover memories + plans → launch TUI; --version/--help; init-team subcommand
+    main.go                  # entry point: discover memories + plans → launch TUI (a source or config that fails to load is a warning, not a stop: on stderr and, via WithStartupWarning, on the TUI's first frame); --version/--help; init-team subcommand; checkArgs refuses unknown or extra arguments (exit 2); shownVersion: only a clean tag is shown, any other build is "dev"
     internal/
         memory/              # NO UI here
             memory.go        # types; Caps — what the TUI may offer on memories (everything)
             discover.go      # the shared projects walk (eachProject/allProjects) + scanRoots; decode paths, fs signature; IsDir and RealPath (the TUI asks instead of stat-ing)
             parse.go         # frontmatter + index parsing, fallbacks
-            index.go         # MEMORY.md index upsert / remove / reconcile (bullet = the first `](…)`; only a bare .md target, taken literally, is a memory bullet); atomic temp+rename write that keeps a symlinked index, refuses a read-only one, and writes a hard-linked one in place
-            docs.go          # read-only instruction-file + MEMORY.md discovery/signature (the /files source); DocsCaps (zero: read-only)
-            edit.go          # create (O_EXCL, never through a symlink) / delete / open-in-$EDITOR
-            frontmatter.go   # engram: block (EngramMeta incl. syncedHash) — lossless round-trip; EngramPresent / HasEngramLine (a block, or its line when the YAML fails); ContentDigest / ShareContent
+            index.go         # MEMORY.md index upsert / remove / reconcile (bullet = the link that closes the bullet's own first bracket, not a later one in its text; only a bare .md target, taken literally, is a memory bullet; one line per bullet; no write when nothing changes; an unreadable file is not drift); atomic temp+rename write that keeps a symlinked index, refuses a read-only one, and writes a hard-linked one in place
+            links_unix.go    # hardLinked (build tag !windows): whether a file has more than one hard link (Stat_t.Nlink), so index.go writes such a MEMORY.md in place
+            links_windows.go # hardLinked on Windows: always false (native Windows is out of scope; this keeps the package building)
+            docs.go          # read-only instruction-file + MEMORY.md discovery/signature (the /files source; a rule directory that is a symlink is followed); DocsCaps (zero: read-only)
+            edit.go          # create (O_EXCL, never through a symlink, never under MEMORY.md's own name in any case) / delete / open-in-$EDITOR
+            frontmatter.go   # engram: block (EngramMeta incl. syncedHash) — lossless round-trip; EngramPresent / HasEngramLine (a block, or its line when the YAML fails); ContentDigest / ShareContent (which refuses a frontmatter it cannot split safely, as WriteEngram does)
         plan/                # discover plan-mode plans under ~/.claude/plans; Caps — view + delete only
-        config/              # settings under the XDG config dir; Read tells absent from unparseable, Update is the one write path (never over a file that didn't parse) and keeps keys Config has no field for; Exists (for the TUI), Save is atomic (temp file + rename); Dir() base-path helper
+        config/              # settings under the XDG config dir; Read tells absent from unparseable, Update is the one write path (never over a file that didn't parse) and keeps keys Config has no field for; Exists (for the TUI); the write (save, called only by Update) is atomic (temp file + rename) and writes plain JSON (trailing newline, no HTML escapes); Dir() base-path helper (a relative XDG_CONFIG_HOME is ignored)
         team/                # NO UI here — shared team store over git (Phase 2)
             team.go          # package doc + Dir() (managed clone path) + IsInitialized()
             remote.go        # NormalizeRemote: git remote URL → canonical host/path key
             identity.go      # ProjectKey (git remote → key; ErrNoRemote by exit status), ClassifyRemote, ResolveKey (the one remote-first / alias fallback rule)
             alias.go         # NormalizeAlias / AliasKey / IsAliasKey / CleanAliases: the alias fallback for a project with no remote (projects/alias/<name>/)
             init.go          # InitTeam: clone team repo, scaffold empty layout, commit, push (engram init-team)
-            promote.go       # Promote a memory into the store (global/ or projects/<key>/), stamp the anchor, commit, push
+            detach_unix.go   # detach (build tag !windows): runs a network git command in its own session with no controlling terminal, so an ssh prompt fails instead of drawing over the TUI
+            detach_windows.go # detach on Windows: a no-op (native Windows is out of scope; this keeps the package building)
+            promote.go       # PromoteBatch: promote memories into the store (global/ or projects/<key>/) as one commit, stamp the anchor, remove the copy a rename left under the old name, push; a single promote is a one-item batch
             scan.go          # ScanForSecrets: read a file and run internal/secrets over it (IO kept out of the TUI)
-            pull.go          # Pull project team memories; anchor-driven fast-forward vs conflict (decidePull)
+            pull.go          # PullPlan (fetch, then the accounting with no local write) / PullApply (write the confirmed plan): pull project team memories; anchor-driven fast-forward vs conflict (decidePull)
             status.go        # SyncStates + relationOf: read-only direction-aware sync state (synced/behind/ahead/conflict/unknown/missing)
-            storetime.go     # StoreLastChange: a store memory's last git commit time (the "store advanced" stamp)
+            storetime.go     # StoreLastChange: the last git commit time over every store copy of an id (the "store advanced" stamp)
             withdraw.go      # Withdraw: owner-only removal of every same-id store copy + .engram-withdrawn tombstone; local reset only once pushed
             disconnect.go    # Remote (the connected URL) + Disconnect: refuse pending work, team memories → personal, remove the clone
             storelock.go     # storeMu: promote / withdraw / pull take it in turn; Disconnect refuses while it is held
-            push.go          # pushStore (rejected push → rebase + retry once; ErrStoreDiverged) / syncStore (pull --rebase --autostash, never pushes) / flushStore (confirmed pull only); ledger three-way merge by id
+            push.go          # pushStore (rejected push → rebase + retry once; ErrStoreDiverged) / syncStore (pull --rebase --autostash, never pushes) / flushStore (confirmed pull only); upstreamUnpublished (a first push that never landed: nothing to fetch, still to publish); ledger three-way merge by id
             ledger.go        # .engram-withdrawn tombstone ledger: record / look up withdrawn ids
             resolve.go       # BeginConflictResolve (returns a ResolveSession: the merge file + the two sides) / FinishConflictResolve: git-style $EDITOR merge (>resolve)
         secrets/             # NO UI here — pure credential scanning for the promote guard
-            scan.go          # Scan: curated regexes + entropy layer over content → redacted findings (Scope: secrets / secrets+pii)
-            assign.go        # the mixed-value assignment rule (passwords with symbols / under 12) + reference/placeholder filters
+            scan.go          # Scan: curated regexes (some with a check on the match, e.g. Luhn for card numbers) + entropy layer over content → redacted findings (Scope: secrets / secrets+pii)
+            assign.go        # the mixed-value assignment rule (passwords with symbols / under 12; every key on a line, values read to their real end) + reference/placeholder filters
         source/              # NO UI, NO IO — the per-source capability model (§8.3)
             source.go        # Caps{Edit, Create, Delete, Share}: what a source lets the user do; zero value grants nothing
+        testenv/             # NO UI — imported only by _test.go files
+            testenv.go       # Run: a package's TestMain body; points XDG_CONFIG_HOME at an empty read-only dir so no test can write the real config, and fails the run if one wrote there
         tui/                 # NO file logic here
             tui.go           # package doc + shared enums/consts (focus, mode, srcKind, groupMode, typeCycle); srcCaps wiring + caps() gate + readOnlyHint
             model.go         # Model type, New, Init, theme/setTheme, styleInputs
@@ -773,7 +860,7 @@ engram/
             render.go        # list/preview/row rendering, drift banner, manual rounded-dialog frame (frameLines)
             dialog.go        # shared dialog anatomy: icon+title header, wrapped body, Bg2 footer action band
             confirms.go      # pre-action confirms: pull accounting, resolve inline diff, reconcile naming files
-            help.go          # ? help overlay: keybinding cheat-sheet + about footer
+            help.go          # ? help overlay: keybinding cheat-sheet + about footer; the key list scrolls when the frame is too short for it, never starting on a group's blank line (helpOffSeparator, helpEndTop)
             teamactions.go   # >promote / >pull / >withdraw / >resolve / >init dispatchers + teamBlocked gate (git on PATH, no disconnect in flight)
             disconnect.go    # >disconnect: confirm modal (store URL, kept count) + background disconnect command
             alias.go         # >alias: actionAlias / clearAlias (persist projectAliases via config.Update, the one write path) + projectKey adapter over team.ResolveKey
@@ -790,7 +877,7 @@ engram/
             editor.go        # open-in-$EDITOR command plumbing + open-settings-file
             assistant.go     # the @ registry: which assistants exist, how each is invoked, $PATH detection
             seed.go          # assistant handoff: launch cwd, sessionDirs (the add-dir grant and the writable set), seed prompt, orphan detection
-            status.go        # transient footer status: kinds, flash/auto-dismiss
+            status.go        # transient footer status: kinds, flash/auto-dismiss, held while the palette or filter covers it
             layout.go        # resize geometry, glamour renderer build, listRows
             navigation.go    # cursor move/page, selection, source switch, preview sync
             reload.go        # fs polling + post-mutation reload commands
@@ -899,7 +986,7 @@ The vendors' **global** files are read as well, from the `globalRuleFiles` table
 scope. `claudeLayout` puts them in reach by resolving the home dir — it walks up from the
 projects root to `~/.claude` and up once more — so the tree stays redirectable to a temp
 dir in tests. A global doc belongs to no project, so it carries empty
-`ProjectName`/`ProjectDir`/`MemoryDir`, exactly as `~/.claude/CLAUDE.md` always has. The
+`ProjectDir`/`MemoryDir`, exactly as `~/.claude/CLAUDE.md` always has. The
 TUI reads that as "no repo to open": `assistantContext` returns `claudeHome()` when both
 dirs are empty, so the `@` handoff launches in `~/.claude` rather than in an unrelated project.
 A project row with no memory dir (a scan-root project Claude Code has never opened) launches in
@@ -1120,66 +1207,16 @@ says that instead of rendering an empty diff.
 - `go install` for Go users.
 - Tagged releases build cross-platform binaries (GitHub Releases / equivalent).
 - Homebrew tap from the first release.
+- **Published (Phase 3 done).** The repo is public, tagged releases have shipped binaries and the
+  Homebrew cask since `v0.2.0` (CHANGELOG.md lists them). For any *future* release, the tag push
+  and visibility stay the maintainer's deliberate steps — don't perform them
+  unprompted (see the Releasing rules in CLAUDE.md / CONTRIBUTING.md).
 
 ### Website
 
-- Domain: **engram.im**. The landing page is `www/index.html`, with assets split into
-  subfolders: `www/css/` (Tailwind) and `www/js/` (behavior). Styled with **Tailwind
-  CSS — stock theme plus one custom token block**: the `.term` terminal-mockup palette
-  in `www/css/input.css` (dark = the TUI’s Midnight theme; light = its Paperback
-  theme, both based on `internal/tui/theme.go`; Paperback's small semantic text has
-  web-only accessible foreground overrides). Everything outside the terminal mockups
-  stays stock.
-  Compiled to `www/css/styles.css`. Input is `www/css/input.css`; rebuild with `npm run build:css`
-  (see CONTRIBUTING "Landing page"). The built CSS is **committed**, so there is no
-  deploy-time build. Page behavior lives in `www/js/main.js` (a plain classic deferred
-  script, no modules/dependencies); the only inline script is a tiny pre-paint theme
-  guard in `<head>` (kept inline to avoid a flash of the wrong theme). It supports
-  light / dark / system themes and is keyboard-accessible; without JavaScript, dead
-  controls are hidden and a direct mobile nav replaces the drawer. It stays in sync
-  with the docs.
-- Served via **Cloudflare Pages** (static hosting, project `engram-im`): no build step
-  (CSS is prebuilt & committed), upload directory `www`, custom domain `engram.im`.
-  Deploys are manual — `npx wrangler pages deploy www --project-name=engram-im
-  --branch=main` (omit `--branch` and you get a preview deployment that reports success
-  while production is untouched). **DNS is
-  on Cloudflare**, not Namecheap: the whole zone moved on 2026-08-07 because Cloudflare
-  cannot serve an apex from another provider's nameservers. `cruz.ns.cloudflare.com` and
-  `dean.ns.cloudflare.com` are set as Custom DNS at Namecheap, which stays the registrar
-  only, and the apex resolves to Cloudflare's proxy addresses rather than to
-  `engram-im.pages.dev`. The cost of that move is that Namecheap's email forwarding for
-  the domain stopped working, which is why mail to `@engram.im` is accepted and then
-  dropped. Note Pages serves pages
-  extensionless and 308-redirects `/x.html` → `/x`, so links, canonicals and the
-  sitemap use `/privacy`, not `/privacy.html`. Google Analytics is loaded **only after cookie consent** (see the
-  banner in each page + `www/js/consent.js`, which also handles withdrawal, the 6-month re-ask and the `copy_install` event); the [Privacy Policy](../www/privacy.html) is
-  `www/privacy.html`. `www/404.html` is the not-found page: without it Pages answers an
-  unknown path with the home page and a 200, which is wrong for both a reader and a
-  crawler. It carries `noindex` and is deliberately absent from the sitemap.
-- **Response headers** come from `www/_headers`, which Pages reads at deploy time and
-  never serves. It sets HSTS, `X-Frame-Options`, a `Permissions-Policy` denying every
-  feature the site does not use, and a Content-Security-Policy with no `'unsafe-inline'`:
-  the inline theme guards are allowed by SHA-256 hash instead. That couples the header
-  file to the markup — editing an inline script invalidates its hash and breaks the theme
-  in production only — so the recompute command lives in `_headers` beside the hashes.
-  Headers set there override Cloudflare's own, so the two it already sends correctly
-  (`X-Content-Type-Options`, `Referrer-Policy`) are restated rather than omitted, keeping
-  the whole policy in the repo.
-- **Search / AI-answer surface.** `www/robots.txt` disallows nothing and names the AI
-  *answer* agents (`OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `Claude-User`,
-  `PerplexityBot`) separately from the *training* crawlers (`GPTBot`, `ClaudeBot`,
-  `Google-Extended`, `CCBot`) — they are distinct user-agents, and both classes are
-  allowed deliberately for an MIT-licensed public tool. `www/sitemap.xml` lists the two
-  pages with hand-maintained `<lastmod>`. `www/index.html` carries `SoftwareApplication`
-  and `FAQPage` JSON-LD backing a visible `#faq` section. `www/llms.txt` is a plain-text
-  summary for LLMs, kept as a low-cost hedge rather than a measured win (no major vendor
-  consumes it today). All four restate page content, so they are on the docs-sync list in
-  CLAUDE.md; the `FAQPage` answers must match the visible cards word-for-word.
-- **Published (Phase 3 done).** The repo is public, tagged releases have shipped binaries and the
-  Homebrew cask since `v0.2.0` (CHANGELOG.md lists them), and the
-  site is **live at engram.im on Cloudflare Pages** with SSL. For any *future* release, the tag push,
-  visibility, and deploy stay the maintainer's deliberate steps — don't perform them
-  unprompted (see the Releasing rules in CLAUDE.md / CONTRIBUTING.md).
+- Domain: **engram.im**. The website lives in its own repository, not in this one, so
+  this repository holds only the terminal tool. The tool only prints the address, in
+  the About line of its help screen.
 
 ## 10. Open questions / future
 

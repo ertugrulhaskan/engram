@@ -16,27 +16,43 @@ import (
 // own output — auth prompts, progress, errors — is wired straight to the process so
 // the user sees it. The final push is best-effort: a missing remote or credentials
 // leaves the local commit intact with guidance rather than failing the command. If
-// a step after cloning fails, a directory we created is removed so a retry is clean.
+// a step after cloning fails, what this call put there is removed so a retry is
+// clean: the directory itself when we created it, only its contents when it
+// already existed.
 func InitTeam(gitURL string) error {
 	dir, err := Dir()
 	if err != nil {
 		return err
 	}
-	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+	entries, readErr := os.ReadDir(dir)
+	if readErr == nil && len(entries) > 0 {
 		return fmt.Errorf("team repo already initialized at %s", dir)
 	}
-	// Whether dir already existed (empty) before this call. Only a directory we
-	// create here is cleaned up on failure — never one the user already had.
+	// Whether dir already existed before this call. A directory the user already
+	// had is never removed on failure. One we read as empty is emptied again:
+	// everything in it by then is the half-built clone, and leaving that made
+	// every retry fail as "already initialized". One we could not read is left
+	// exactly as it is.
 	preexisting := false
 	if _, err := os.Stat(dir); err == nil {
 		preexisting = true
 	}
+	wasEmpty := readErr == nil
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
 	fail := func(e error) error {
 		if !preexisting {
 			os.RemoveAll(dir)
+			return e
+		}
+		if !wasEmpty {
+			return e
+		}
+		if left, err := os.ReadDir(dir); err == nil {
+			for _, entry := range left {
+				os.RemoveAll(filepath.Join(dir, entry.Name()))
+			}
 		}
 		return e
 	}

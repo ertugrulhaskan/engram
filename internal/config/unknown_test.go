@@ -53,29 +53,6 @@ func dirOf(p string) string {
 	return "."
 }
 
-// Save keeps unknown keys too, so no exported write path drops them.
-func TestSaveKeepsUnknownKeys(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	p, _ := Path()
-	_ = os.MkdirAll(dirOf(p), 0o755)
-	if err := os.WriteFile(p, []byte(`{"theme":"crt","futureKey":true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Theme = "paperback"
-	if err := Save(c); err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]json.RawMessage
-	raw, _ := os.ReadFile(p)
-	if json.Unmarshal(raw, &got) != nil || string(got["futureKey"]) != "true" {
-		t.Errorf("Save dropped an unknown key:\n%s", raw)
-	}
-}
-
 // A known key in another case ("Theme") is decoded into Config by encoding/json,
 // so it must not also be kept as unknown and written back beside "theme".
 func TestKnownKeyInOtherCaseIsNotKeptTwice(t *testing.T) {

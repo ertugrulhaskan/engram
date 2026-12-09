@@ -22,9 +22,12 @@ func Slugify(s string) string {
 // Create writes a new memory file (with a frontmatter template) into memDir and
 // returns its path. The filename is derived from the title and made unique.
 func Create(memDir, title string) (string, error) {
+	// A title with no ASCII letter or digit (a non-Latin one, or none at all)
+	// slugs to nothing. Its fallback is not "memory": memory.md is MEMORY.md on
+	// a case-insensitive filesystem, see the loop below.
 	slug := Slugify(title)
 	if slug == "" {
-		slug = "memory"
+		slug = "untitled"
 	}
 	content := fmt.Sprintf("---\nname: %s\ndescription: \nmetadata:\n  type: project\n---\n# %s\n\n", slug, title)
 	// Claim the name with O_CREATE|O_EXCL rather than check-then-write. The old
@@ -37,6 +40,13 @@ func Create(memDir, title string) (string, error) {
 		name := slug + ".md"
 		if i > 1 {
 			name = fmt.Sprintf("%s-%d.md", slug, i)
+		}
+		// Never the index's own name in any case. On macOS and Windows
+		// memory.md and MEMORY.md are one file, so with no index there yet a
+		// memory titled "Memory" was created AS the index, and the upsert that
+		// follows a create wrote its bullet into the memory's own body.
+		if strings.EqualFold(name, IndexFile) {
+			continue
 		}
 		path := filepath.Join(memDir, name)
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

@@ -42,11 +42,23 @@ func NormalizeRemote(raw string) (string, error) {
 			host = host[:j]
 		}
 	} else if strings.Contains(s, ":") {
-		// scp-like [user@]host:path — strip userinfo first so a ':' inside it
-		// (user:pass@host) isn't mistaken for the host/path separator.
+		// scp-like [user@]host:path. The userinfo ends at the last '@' before
+		// the first ':', as git reads it, so an '@' in the path (app@2.git) is
+		// left to the path. user:pass@host:path is not something git accepts in
+		// this form, but it is tolerated: there the first ':' sits inside the
+		// userinfo, and what gives it away is an '@' before the first '/' with
+		// the host's ':' still to come after it.
 		hostPath := s
-		if at := strings.LastIndex(s, "@"); at >= 0 {
+		if at := strings.LastIndex(s[:strings.Index(s, ":")], "@"); at >= 0 {
 			hostPath = s[at+1:]
+		} else {
+			head := s
+			if slash := strings.Index(s, "/"); slash >= 0 {
+				head = s[:slash]
+			}
+			if at := strings.LastIndex(head, "@"); at >= 0 && strings.Contains(head[at+1:], ":") {
+				hostPath = s[at+1:]
+			}
 		}
 		j := strings.Index(hostPath, ":")
 		if j < 0 {

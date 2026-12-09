@@ -7,9 +7,11 @@ later ones never land.
 > name chunks of work; shipped releases follow [SemVer](https://semver.org), starting
 > at `v0.1.0`. (Phase 1 and Phase 1.5 are released together as `v0.1.0`.)
 >
-> After Phase 4, a finishing pass (`v0.7.0`) closed out the current feature set; Phase 5
-> and Phase 6 are the planned work. Items that can't be built today, or aren't worth
-> building, are listed under [Not planned](#not-planned) with the reason.
+> After Phase 4, a finishing pass (`v0.7.0`) closed out the current feature set, and
+> `v0.8.0` moved the TUI to the Charm v2 libraries and took the website out of this
+> repository; Phase 5 and Phase 6 are the planned work. Items that can't be built
+> today, or aren't worth building, are listed under [Not planned](#not-planned) with
+> the reason.
 
 ---
 
@@ -120,10 +122,11 @@ Goal: ship engram publicly — flip the repo public and make it installable.
       once in `.github/goreleaser-version` for both workflows. Before this, `release.yml`
       was the first thing to run GoReleaser, on a real tag
 - [x] Deploy the landing page to [engram.im](https://engram.im) (Cloudflare Pages — live with SSL)
-- [x] Harden the deployed site: security response headers (`www/_headers` — HSTS,
-      `Permissions-Policy`, and a CSP with hashed inline scripts rather than
-      `'unsafe-inline'`) and a real `404.html`, replacing the home-page-with-a-200 that
-      Pages serves for unknown paths by default
+- [x] Harden the deployed site: security response headers (HSTS, `Permissions-Policy`, and
+      a CSP with hashed inline scripts rather than `'unsafe-inline'`) and a real 404 page,
+      replacing the home-page-with-a-200 that Pages serves for unknown paths by default.
+      Done while the site lived in this repository; since `v0.8.0` it lives in its own
+      repository
 - [x] Verify install paths end-to-end (`brew install ertugrulhaskan/tap/engram`, `go install …@latest`, release binaries)
 
 ## Phase 4 — Other assistants *(complete — local instruction files shipped in `v0.4.0`)*
@@ -207,8 +210,8 @@ are in scope where a fix needs them.
       the rollback after a rebase that drops our commit
 - [x] Fix the palette placeholder being cut off on terminals narrower than 43 columns
 - [x] Move the TUI to the Charm v2 libraries (Bubble Tea, Bubbles, Lip Gloss, Glamour),
-      all four together so the build never holds two Lip Gloss versions. Done after
-      `v0.7.0`; it ships in the next release
+      all four together so the build never holds two Lip Gloss versions. Shipped in
+      `v0.8.0`; termenv, which the old Lip Gloss pulled in, is gone
 
 - Known limit, not a planned fix: on very narrow terminals a nested quote is not
   indented properly. Widths are the preview pane's, in cells (Glamour's wrap in

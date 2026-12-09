@@ -12,6 +12,17 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/memory"
 )
 
+// pull runs the two calls the TUI makes for >pull: PullPlan, then PullApply on
+// the confirm (internal/tui/pull.go). A plan error stops it, as it stops the
+// TUI. Unlike the TUI, it applies even when the plan found nothing to do, so a
+// test always sees the write half run.
+func pull(targets []ProjectTarget) (PullResult, error) {
+	if _, err := PullPlan(targets); err != nil {
+		return PullResult{}, err
+	}
+	return PullApply(targets)
+}
+
 func TestSameContent(t *testing.T) {
 	if !sameContent("a\r\nb\n", "a\nb\n") {
 		t.Error("CRLF vs LF content should compare equal")
@@ -52,13 +63,13 @@ func TestPullFastForwardVsDiverge(t *testing.T) {
 		return p
 	}
 	// Promote two memories: both anchored, both copied into the store at the base.
-	if _, err := Promote(writeMem("ff.md", "v1"), key); err != nil {
+	if _, err := promote(writeMem("ff.md", "v1"), key); err != nil {
 		t.Fatalf("Promote ff: %v", err)
 	}
-	if _, err := Promote(writeMem("div.md", "v1"), key); err != nil {
+	if _, err := promote(writeMem("div.md", "v1"), key); err != nil {
 		t.Fatalf("Promote div: %v", err)
 	}
-	if _, err := Promote(writeMem("ahead.md", "v1"), key); err != nil {
+	if _, err := promote(writeMem("ahead.md", "v1"), key); err != nil {
 		t.Fatalf("Promote ahead: %v", err)
 	}
 	targets := []ProjectTarget{{Key: key, MemoryDir: localMem}}
@@ -95,7 +106,7 @@ func TestPullFastForwardVsDiverge(t *testing.T) {
 		}
 	}
 
-	res, err := Pull(targets)
+	res, err := pull(targets)
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -153,7 +164,7 @@ func TestPull(t *testing.T) {
 	targets := []ProjectTarget{{Key: "github.com/acme/app", MemoryDir: localMem}}
 
 	// First pull: the team memory lands locally and is indexed.
-	res, err := Pull(targets)
+	res, err := pull(targets)
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -168,7 +179,7 @@ func TestPull(t *testing.T) {
 	}
 
 	// Re-pull: identical content → up to date, nothing placed or conflicting.
-	if res2, err := Pull(targets); err != nil || res2.UpToDate != 1 || res2.Placed != 0 || res2.Conflicts != 0 {
+	if res2, err := pull(targets); err != nil || res2.UpToDate != 1 || res2.Placed != 0 || res2.Conflicts != 0 {
 		t.Errorf("re-pull = %+v err=%v, want UpToDate=1", res2, err)
 	}
 
@@ -176,7 +187,7 @@ func TestPull(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localMem, "shared.md"), []byte(shared+"\nlocal edit\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res3, err := Pull(targets)
+	res3, err := pull(targets)
 	if err != nil {
 		t.Fatalf("conflict Pull: %v", err)
 	}
@@ -188,7 +199,7 @@ func TestPull(t *testing.T) {
 	}
 
 	// Skip: a team memory whose project key has no local target.
-	res4, err := Pull([]ProjectTarget{{Key: "github.com/other/repo", MemoryDir: localMem}})
+	res4, err := pull([]ProjectTarget{{Key: "github.com/other/repo", MemoryDir: localMem}})
 	if err != nil {
 		t.Fatalf("skip Pull: %v", err)
 	}
@@ -288,7 +299,7 @@ func TestPullPlanMatchesPull(t *testing.T) {
 	if after := snapshotDir(t, localMem); !maps.Equal(after, before) {
 		t.Errorf("PullPlan 2 wrote files: before=%v after=%v", before, after)
 	}
-	res2, err := Pull(targets)
+	res2, err := pull(targets)
 	if err != nil {
 		t.Fatalf("Pull 2: %v", err)
 	}
@@ -313,7 +324,7 @@ func TestPullPlanMatchesPull(t *testing.T) {
 	if after := snapshotDir(t, localMem); !maps.Equal(after, before) {
 		t.Errorf("PullPlan 3 wrote files: before=%v after=%v", before, after)
 	}
-	res3, err := Pull(targets)
+	res3, err := pull(targets)
 	if err != nil {
 		t.Fatalf("Pull 3: %v", err)
 	}
@@ -445,7 +456,7 @@ func TestPullReconcilesGlobalCopies(t *testing.T) {
 	}
 	// Four global memories, one per reconcile outcome.
 	for _, name := range []string{"gff.md", "gdiv.md", "gahead.md", "gsame.md"} {
-		if _, err := Promote(writeMem(name, "v1"), "global"); err != nil {
+		if _, err := promote(writeMem(name, "v1"), "global"); err != nil {
 			t.Fatalf("Promote %s: %v", name, err)
 		}
 	}
@@ -499,7 +510,7 @@ func TestPullReconcilesGlobalCopies(t *testing.T) {
 		}
 	}
 
-	res, err := Pull(targets)
+	res, err := pull(targets)
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -551,7 +562,7 @@ func TestPullGlobalIgnoresProjectScopedCopy(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\n# Note\n\nproject truth\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, key); err != nil {
+	if _, err := promote(memPath, key); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 
@@ -574,7 +585,7 @@ func TestPullGlobalIgnoresProjectScopedCopy(t *testing.T) {
 	gitT(t, mate, "commit", "-m", "stale dual-scope copy")
 	gitT(t, mate, "push")
 
-	res, err := Pull([]ProjectTarget{{Key: key, MemoryDir: localMem}})
+	res, err := pull([]ProjectTarget{{Key: key, MemoryDir: localMem}})
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -699,7 +710,7 @@ func TestPullProjectWalkIgnoresGlobalScopedCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Shared to the project first — this is the copy that goes stale.
-	if _, err := Promote(memPath, key); err != nil {
+	if _, err := promote(memPath, key); err != nil {
 		t.Fatalf("Promote to project: %v", err)
 	}
 
@@ -712,11 +723,11 @@ func TestPullProjectWalkIgnoresGlobalScopedCopy(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte(strings.Replace(string(raw), "project truth", "global truth", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil {
+	if _, err := promote(memPath, "global"); err != nil {
 		t.Fatalf("Promote to global: %v", err)
 	}
 
-	res, err := Pull([]ProjectTarget{{Key: key, MemoryDir: localMem}})
+	res, err := pull([]ProjectTarget{{Key: key, MemoryDir: localMem}})
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -837,7 +848,7 @@ func TestPullReconcilesWhenRecordedScopeIsGone(t *testing.T) {
 	// local records the project scope, but only the global copy exists in the store
 	key, localMem := dualScopeStore(t, "github.com/acme/app", false)
 
-	res, err := Pull([]ProjectTarget{{Key: key, MemoryDir: localMem}})
+	res, err := pull([]ProjectTarget{{Key: key, MemoryDir: localMem}})
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
@@ -860,7 +871,7 @@ func TestAliasKeyRoundTrip(t *testing.T) {
 	root, _, writeMem := batchStore(t)
 	p := writeMem("note.md", "# Note\n\nfrom a project with no git remote")
 	key := AliasKey("acme-app")
-	if _, err := Promote(p, key); err != nil {
+	if _, err := promote(p, key); err != nil {
 		t.Fatalf("Promote under %s: %v", key, err)
 	}
 	store, err := Dir()
@@ -875,7 +886,7 @@ func TestAliasKeyRoundTrip(t *testing.T) {
 	if err := os.MkdirAll(otherMem, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, err := Pull([]ProjectTarget{{Key: key, MemoryDir: otherMem}})
+	res, err := pull([]ProjectTarget{{Key: key, MemoryDir: otherMem}})
 	if err != nil {
 		t.Fatalf("Pull by alias key: %v", err)
 	}
