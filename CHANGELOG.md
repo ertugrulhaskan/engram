@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A team memory added with plain git no longer shows as a conflict on every pull.** When
+  your local copy still matches the store file, pull counts it as up to date, also after
+  someone has promoted that file with engram. If either side has changed it, it is still
+  a conflict and is left alone.
+- **Promote no longer overwrites a store file added with plain git.** If a file with no
+  engram id already sits at the destination with different content, promote refuses and
+  asks you to save yours under another name. This also applies to your own edit of a copy
+  pulled from such a file. Promoting the same content still adopts the file.
+
 ## [0.8.0] - 2026-12-08
 
 ### Changed

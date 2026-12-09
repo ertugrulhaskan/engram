@@ -897,3 +897,117 @@ func TestAliasKeyRoundTrip(t *testing.T) {
 		t.Errorf("note.md not placed into the alias-keyed project: %v", err)
 	}
 }
+
+// A store memory committed with plain git has no engram id, so the copy an
+// earlier pull placed can only be recognized by content. Identical content must
+// read as up to date on every later pull, not as a conflict nothing can clear;
+// a local edit is still a conflict and is left alone.
+func TestPullUnstampedStoreFileIsUpToDate(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	root := t.TempDir()
+	hermeticGitEnv(t, root)
+	cfg := filepath.Join(root, "gitconfig")
+	if err := os.WriteFile(cfg, []byte("[user]\n\tname = P\n\temail = p@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+
+	bare := filepath.Join(root, "remote.git")
+	gitT(t, "", "init", "--bare", bare)
+	if err := InitTeam("file://" + bare); err != nil {
+		t.Fatalf("InitTeam: %v", err)
+	}
+
+	mate := filepath.Join(root, "mate")
+	gitT(t, "", "clone", "file://"+bare, mate)
+	plain := "# Notes\n\nadded with plain git\n"
+	matePath := filepath.Join(mate, "projects", "github.com/acme/app", "notes.md")
+	if err := os.MkdirAll(filepath.Dir(matePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(matePath, []byte(plain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, mate, "add", "-A")
+	gitT(t, mate, "commit", "-m", "add notes")
+	gitT(t, mate, "push")
+
+	localMem := filepath.Join(root, "myproj", "memory")
+	if err := os.MkdirAll(localMem, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targets := []ProjectTarget{{Key: "github.com/acme/app", MemoryDir: localMem}}
+
+	if res, err := pull(targets); err != nil || res.Placed != 1 {
+		t.Fatalf("first pull = %+v err=%v, want Placed=1", res, err)
+	}
+	if res, err := pull(targets); err != nil || res.UpToDate != 1 || res.Conflicts != 0 {
+		t.Errorf("re-pull = %+v err=%v, want UpToDate=1 Conflicts=0", res, err)
+	}
+
+	// Someone adopts the file (a promote stamps it with an id): the earlier,
+	// unstamped local copy holds the same content, so it is still up to date.
+	adopted := "---\nengram:\n    id: ID-ADOPT\n    scope: team\n    project: github.com/acme/app\n---\n" + plain
+	if err := os.WriteFile(matePath, []byte(adopted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, mate, "commit", "-am", "adopt notes")
+	gitT(t, mate, "push")
+	if res, err := pull(targets); err != nil || res.UpToDate != 1 || res.Conflicts != 0 {
+		t.Errorf("pull after adoption = %+v err=%v, want UpToDate=1 Conflicts=0", res, err)
+	}
+
+	local := filepath.Join(localMem, "notes.md")
+	if err := os.WriteFile(local, []byte(plain+"\nlocal edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := pull(targets); err != nil || res.Conflicts != 1 {
+		t.Errorf("pull after local edit = %+v err=%v, want Conflicts=1", res, err)
+	}
+	if got, _ := os.ReadFile(local); !strings.Contains(string(got), "local edit") {
+		t.Error("pull overwrote the local edit")
+	}
+}
+
+// unstampedMatch is the only thing that ties a local copy with no id to a store
+// file, so each of its refusals is pinned: a symlink is never read through, a
+// local file with an id is a different memory, and unparseable frontmatter
+// matches nothing. A CRLF-only difference is the same content.
+func TestUnstampedMatch(t *testing.T) {
+	dir := t.TempDir()
+	team := []byte("# Notes\n\nshared text\n")
+	write := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	if !unstampedMatch(write("same.md", string(team)), team) {
+		t.Error("an unstamped copy with the same content should match")
+	}
+	if !unstampedMatch(write("crlf.md", "# Notes\r\n\r\nshared text\r\n"), team) {
+		t.Error("a CRLF-only difference should still match")
+	}
+	if unstampedMatch(write("edited.md", "# Notes\n\nshared text, edited\n"), team) {
+		t.Error("different content must not match")
+	}
+	if unstampedMatch(write("stamped.md", "---\nengram:\n    id: ID-OTHER\n---\n"+string(team)), team) {
+		t.Error("a local file with an id is a different memory and must not match")
+	}
+	if unstampedMatch(write("broken.md", "---\nengram: [unclosed\n---\n"+string(team)), team) {
+		t.Error("unparseable frontmatter must not match")
+	}
+	target := write("target.md", string(team))
+	link := filepath.Join(dir, "link.md")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if unstampedMatch(link, team) {
+		t.Error("a symlink must never be read through, even to identical content")
+	}
+}
