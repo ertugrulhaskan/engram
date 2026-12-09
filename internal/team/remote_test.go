@@ -60,6 +60,9 @@ func TestNormalizeRemoteErrors(t *testing.T) {
 		"https://github.com",      // no path
 		"ssh://git@[::1/acme/app", // unclosed IPv6 bracket
 		"git@[::1/acme/app",       // unclosed IPv6 bracket, scp form
+		"git@[../../x]:p",         // brackets hold only an IPv6 address
+		"ssh://git@[github.com]/acme/app",
+		"https://[127.0.0.1]/acme/app", // IPv4 is never bracketed
 	} {
 		if got, err := NormalizeRemote(in); err == nil {
 			t.Errorf("NormalizeRemote(%q) = %q, want error", in, got)

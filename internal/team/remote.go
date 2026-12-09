@@ -46,7 +46,11 @@ func NormalizeRemote(raw string) (string, error) {
 			if end < 0 {
 				return "", fmt.Errorf("unrecognized remote URL: %q", raw)
 			}
-			host = canonicalIP(host[1:end])
+			h, err := bracketHost(host[1:end], raw)
+			if err != nil {
+				return "", err
+			}
+			host = h
 		} else if j := strings.Index(host, ":"); j >= 0 { // strip :port
 			host = host[:j]
 		}
@@ -75,7 +79,11 @@ func NormalizeRemote(raw string) (string, error) {
 			if end < 0 {
 				return "", fmt.Errorf("unrecognized remote URL: %q", raw)
 			}
-			host, path = canonicalIP(hostPath[1:end]), hostPath[end+2:]
+			h, err := bracketHost(hostPath[1:end], raw)
+			if err != nil {
+				return "", err
+			}
+			host, path = h, hostPath[end+2:]
 		} else {
 			j := strings.Index(hostPath, ":")
 			if j < 0 {
@@ -145,15 +153,18 @@ func NormalizeRemote(raw string) (string, error) {
 	return host + "/" + path, nil
 }
 
-// canonicalIP spells an IPv6 literal one way (::1, never 0:0:0:0:0:0:0:1), so
-// two clones that write the same address differently share one key. A zone
-// (%eth0) names a local interface, which differs between machines, so it is
-// dropped. A host that doesn't parse is left as written.
-func canonicalIP(host string) string {
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return addr.WithZone("").String()
+// bracketHost reads the inside of a [bracketed] host, which is only ever an
+// IPv6 literal. It is spelled one way (::1, never 0:0:0:0:0:0:0:1) so two
+// clones that write the same address differently share one key, and a zone
+// (%eth0), which names a local interface and differs between machines, is
+// dropped. Anything else in brackets is refused: it would reach the key
+// unchecked, since only the path half goes through trimPathSegments.
+func bracketHost(inner, raw string) (string, error) {
+	addr, err := netip.ParseAddr(inner)
+	if err != nil || !addr.Is6() {
+		return "", fmt.Errorf("unrecognized remote URL: %q", raw)
 	}
-	return host
+	return addr.WithZone("").String(), nil
 }
 
 // stripUserinfo drops a leading "user@" (or "user:pass@") from a host segment.

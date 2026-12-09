@@ -544,6 +544,14 @@ func (m Model) updateNormal(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.toggleMarkList()
 	case "esc":
+		// A promote still waiting on git goes first: left pending, its scope
+		// picker would open whenever git answered, over whatever the user had
+		// moved on to. (A pending >alias is not cancelled: it is a command the
+		// user typed out, and its answer only reports or saves the alias.)
+		if m.pendingKeys != nil {
+			m.pendingKeys = nil
+			return m, m.setCancel("promote cancelled")
+		}
 		// Marks come first: they are the most transient state esc can clear, and
 		// leaving them set after an esc would arm a batch the user thinks is gone.
 		// Only where they are shown, though: marks are a Share affordance, and

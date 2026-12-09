@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-08
+
 ### Fixed
 - **A team memory added with plain git no longer shows as a conflict on every pull.** When
   your local copy still matches the store file, pull counts it as up to date. Once someone
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `personal/app`, and memories with the same name and title keep a stable order.
 - **A remote URL with an IPv6 address** (`ssh://git@[::1]:2222/acme/app`) is now keyed by
   its address, not cut at the first colon, so two such servers no longer share a project.
+  Brackets around anything other than an IPv6 address are refused as an unrecognized URL.
 - **An empty `MEMORY.md` gets its `# Memory index` header** when engram adds the first
   entry, instead of a blank first line.
 
@@ -1873,7 +1876,8 @@ memory maintenance — `@Claude` and a read-only `/files` source (Phase 1.5).
 ### Known gaps
 - Team sharing over git (promote / pull, sync-status badges) is the next phase.
 
-[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ertugrulhaskan/engram/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/ertugrulhaskan/engram/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/ertugrulhaskan/engram/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ertugrulhaskan/engram/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/ertugrulhaskan/engram/compare/v0.6.0...v0.6.1

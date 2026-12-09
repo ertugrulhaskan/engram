@@ -879,7 +879,7 @@ engram/
             teamactions.go   # >promote / >pull / >withdraw / >resolve / >init dispatchers + teamBlocked gate (git on PATH, no disconnect in flight)
             disconnect.go    # >disconnect: confirm modal (store URL, kept count) + background disconnect command
             alias.go         # >alias: actionAlias / finishAlias / clearAlias (persist projectAliases via config.Update, the one write path)
-            keys.go          # project keys for promote and >alias, resolved by git off the UI thread: keyRequest → keysResolvedMsg, latest request only, never over another open view
+            keys.go          # project keys for promote and >alias, resolved by git off the UI thread: keyRequest → keysResolvedMsg, latest request only, never over another open view, esc cancels a pending promote
             promote.go       # >promote: team scope picker modal + background promote command
             promotebatch.go  # >promote over a marked set: each memory's own project key, one commit
             marks.go         # the marked set: `a` toggles every memory in the list (the type filter is the selection)

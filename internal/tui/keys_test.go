@@ -119,3 +119,20 @@ func TestPromoteOfAMemoryDeletedMeanwhileIsCancelled(t *testing.T) {
 		t.Errorf("mode=%v status=%q, want a cancel and no picker", got.mode, got.status)
 	}
 }
+
+// esc while a promote waits on git cancels it: the picker never opens later,
+// over whatever the user moved on to.
+func TestEscCancelsAPendingPromote(t *testing.T) {
+	gitIsolated(t)
+	fakeStore(t)
+	m := ready(t)
+	remoteless(t, &m)
+
+	tm, _ := m.actionPromote()
+	req := *tm.(Model).pendingKeys
+	tm, _ = tm.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	tm, _ = tm.Update(req.resolve())
+	if got := tm.(Model); got.mode != modeNormal {
+		t.Errorf("the picker opened after esc: mode = %v", got.mode)
+	}
+}
