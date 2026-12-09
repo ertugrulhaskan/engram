@@ -6,7 +6,7 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/team"
 )
 
-// promoteFinishedMsg reports the outcome of a background Promote. override
+// promoteFinishedMsg reports the outcome of a background promote. override
 // travels with it so the toast can say the secret-scan block was overridden,
 // and flagged so it can say what the scan found when the policy is warn: that
 // promote goes ahead without a dialog, and its result toast replaces the
@@ -21,8 +21,8 @@ type promoteFinishedMsg struct {
 	err      error
 }
 
-// promoteCmd runs a one-item team.PromoteBatch off the UI thread (the same code
-// path as team.Promote, with the item's clone dirs attached). It keeps git output
+// promoteCmd runs a one-item team.PromoteBatch off the UI thread, with the item's
+// clone dirs attached. It keeps git output
 // captured, so it never disturbs the alt-screen — no tea.ExecProcess takeover is
 // needed; a push that needs interactive credentials simply reports pushed=false.
 func (m Model) promoteCmd(path, placement string, override bool, flagged string) tea.Cmd {

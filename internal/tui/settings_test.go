@@ -78,7 +78,7 @@ func TestSettingsFileReloadApplies(t *testing.T) {
 	var m tea.Model = New(sampleMemories(), nil, nil, config.Config{})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	p, _ := config.Path()
-	if err := config.Save(config.Config{Theme: "crt", Editor: "code --wait"}); err != nil {
+	if err := writeConfig(config.Config{Theme: "crt", Editor: "code --wait"}); err != nil {
 		t.Fatal(err)
 	}
 	m, _ = m.Update(editorFinishedMsg{path: p})
@@ -111,7 +111,7 @@ func TestSettingsReloadUnknownThemeKeepsCurrent(t *testing.T) {
 	var m tea.Model = New(sampleMemories(), nil, nil, config.Config{Theme: "crt"})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	p, _ := config.Path()
-	if err := config.Save(config.Config{Theme: "Nope"}); err != nil {
+	if err := writeConfig(config.Config{Theme: "Nope"}); err != nil {
 		t.Fatal(err)
 	}
 	m, _ = m.Update(editorFinishedMsg{path: p})
@@ -127,7 +127,7 @@ func TestSettingsReloadUnknownThemeKeepsCurrent(t *testing.T) {
 // round-trips the file instead of writing a fresh Theme+Editor-only Config).
 func TestThemeSwitchKeepsScanSettings(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := config.Save(config.Config{Theme: "midnight", SecretScanAction: "warn", SecretScanScope: "secrets+pii"}); err != nil {
+	if err := writeConfig(config.Config{Theme: "midnight", SecretScanAction: "warn", SecretScanScope: "secrets+pii"}); err != nil {
 		t.Fatal(err)
 	}
 	var m tea.Model = New(sampleMemories(), nil, nil, loadCfg())
@@ -150,4 +150,11 @@ func TestThemeSwitchKeepsScanSettings(t *testing.T) {
 func loadCfg() config.Config {
 	c, _ := config.Read()
 	return c
+}
+
+// writeConfig writes c as the whole config through config.Update, the one write
+// path, so every field takes c's value: a test's way to seed the file as a hand
+// edit would leave it.
+func writeConfig(c config.Config) error {
+	return config.Update(func(cur *config.Config) error { *cur = c; return nil })
 }

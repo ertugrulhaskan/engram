@@ -9,7 +9,7 @@ import (
 	"github.com/ertugrulhaskan/engram/internal/memory"
 )
 
-// Withdraw is the reverse of Promote: it removes a memory's shared copy from the
+// Withdraw is the reverse of PromoteBatch: it removes a memory's shared copy from the
 // team store, records the id in the withdrawn ledger (a tombstone, so a teammate's
 // pull removes their copy too), and resets the local memory's scope back to
 // personal — keeping its id so a later re-promote reuses the same identity and

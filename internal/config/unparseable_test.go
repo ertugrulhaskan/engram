@@ -48,11 +48,6 @@ func TestAnUnparseableConfigIsRefusedByEveryPath(t *testing.T) {
 				t.Errorf("Update = %v, want ErrUnparseable", err)
 			}
 			unchanged("Update")
-
-			if err := Save(Config{Theme: "paperback"}); !errors.Is(err, ErrUnparseable) {
-				t.Errorf("Save = %v, want ErrUnparseable", err)
-			}
-			unchanged("Save")
 		})
 	}
 }

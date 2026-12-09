@@ -150,7 +150,7 @@ func TestFilesPreviewShowsRuleScope(t *testing.T) {
 	docs := []memory.DocFile{
 		{Path: projDir + "/.cursor/rules/api.mdc", Title: "api.mdc", Body: "Use named exports.\n",
 			Detail: "applies to src/**/*.ts", Kind: memory.DocRules, Provider: memory.ProviderCursor,
-			Scope: "app", ProjectName: "app", ProjectDir: projDir},
+			Scope: "app", ProjectDir: projDir},
 	}
 	var tm tea.Model = New(nil, nil, docs, config.Config{})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 30})

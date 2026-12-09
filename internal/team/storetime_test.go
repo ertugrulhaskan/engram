@@ -35,7 +35,7 @@ func TestStoreLastChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := time.Now().Add(-time.Minute)
-	if _, err := Promote(p, "github.com/acme/app"); err != nil {
+	if _, err := promote(p, "github.com/acme/app"); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 
@@ -76,11 +76,11 @@ func TestStoreLastChangeFollowsTheNewestCopyOfAnID(t *testing.T) {
 	older := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
 	newer := time.Date(2026, 2, 9, 12, 0, 0, 0, time.UTC)
 	t.Setenv("GIT_COMMITTER_DATE", older.Format(time.RFC3339))
-	if _, err := Promote(mem, "global"); err != nil {
+	if _, err := promote(mem, "global"); err != nil {
 		t.Fatalf("promote to global: %v", err)
 	}
 	t.Setenv("GIT_COMMITTER_DATE", newer.Format(time.RFC3339))
-	if _, err := Promote(mem, "github.com/acme/app"); err != nil {
+	if _, err := promote(mem, "github.com/acme/app"); err != nil {
 		t.Fatalf("promote to the project: %v", err)
 	}
 

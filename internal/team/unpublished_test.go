@@ -24,14 +24,14 @@ func TestPullPublishesAStoreWhoseFirstPushFailed(t *testing.T) {
 		t.Fatal("PullPlan published the scaffold; a plan must never push")
 	}
 
-	if _, err := Pull(nil); err != nil {
+	if _, err := pull(nil); err != nil {
 		t.Fatalf("Pull on an unpublished store: %v", err)
 	}
 	if !remoteHas(t, root, bare, "MEMORY.md") {
 		t.Error("Pull left the scaffold unpublished")
 	}
 	// And the store is an ordinary one from here on.
-	if _, err := Pull(nil); err != nil {
+	if _, err := pull(nil); err != nil {
 		t.Fatalf("second Pull: %v", err)
 	}
 }
@@ -51,7 +51,7 @@ func TestPromoteIntoAnUnpublishedStoreNamesTheRefusal(t *testing.T) {
 	if err := os.WriteFile(p, []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Promote(p, "global")
+	_, err := promote(p, "global")
 	if err == nil {
 		t.Fatal("a refused push must be an error")
 	}
@@ -68,7 +68,7 @@ func TestPromoteIntoAnUnpublishedStoreNamesTheRefusal(t *testing.T) {
 func TestPullStillFailsWhenAnUnpublishedStoreIsOffline(t *testing.T) {
 	_, bare, _ := refusedFirstPush(t)
 	defer offline(t, bare)()
-	if _, err := Pull(nil); err == nil {
+	if _, err := pull(nil); err == nil {
 		t.Error("Pull with the remote gone must be an error")
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 // withdrawnLedger is a file at the store root recording engram ids that have been
 // withdrawn — a tombstone list. Withdraw appends an id and commits/pushes it; a
-// teammate's Pull reads it and removes the matching local copy, so a withdrawal
+// teammate's pull reads it and removes the matching local copy, so a withdrawal
 // propagates on sync. Re-promoting an id clears its entry, so a re-shared memory
 // is not deleted by a stale tombstone. Each line is "<id>\t<slug>"; blank lines
 // and "#" comments are ignored.
@@ -20,14 +20,14 @@ import (
 // store knows neither how many clones exist nor what they have synced. Drop one
 // early and a clone that never saw it never deletes its copy — the memory stays
 // scope:team on that machine, still read by Claude there. It does not return to
-// the store (Pull never writes to it), so the blast radius is one clone; but that
+// the store (a pull never writes to it), so the blast radius is one clone; but that
 // is the failure this file exists to prevent.
 //
 // The cost of keeping them was measured, not assumed. The ledger holds one line per
 // distinct currently-withdrawn id, not one per withdrawal — removeWithdrawn clears
 // the entry on re-promote — so its ceiling is the number of distinct memories ever
 // shared here and left withdrawn, which no loop can run up. readWithdrawn runs once
-// per Pull. At 100,000 entries the file is 7.1 MB and the read takes 15 ms, under
+// per pull. At 100,000 entries the file is 7.1 MB and the read takes 15 ms, under
 // the network round-trip of the git pull that just ran. Keeping a stale tombstone
 // costs bytes; dropping a live one costs correctness. SPEC §7 records the
 // alternatives weighed.

@@ -49,7 +49,7 @@ func sampleDocs() []memory.DocFile {
 	memDir := "/Users/me/.claude/projects/-Users-me-code-engram/memory"
 	return []memory.DocFile{
 		{Path: "/Users/me/.claude/CLAUDE.md", Title: "CLAUDE.md", Body: "# global rules\n", Kind: memory.DocRules, Scope: "global"},
-		{Path: memDir + "/MEMORY.md", Title: "MEMORY.md", Body: "# index\n", Kind: memory.DocIndex, Scope: "engram", ProjectName: "engram", MemoryDir: memDir},
+		{Path: memDir + "/MEMORY.md", Title: "MEMORY.md", Body: "# index\n", Kind: memory.DocIndex, Scope: "engram", MemoryDir: memDir},
 	}
 }
 

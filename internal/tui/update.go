@@ -165,7 +165,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyBatchScanResult(msg)
 
 	case promoteFinishedMsg:
-		// Promote stamps the local file (engram frontmatter), so reload to reflect
+		// A promote stamps the local file (engram frontmatter), so reload to reflect
 		// it. Reset the drift cache like the assistant handler does.
 		m.driftDir = ""
 		// A batch that went through has spent its marks — clear them, so the next

@@ -6,10 +6,10 @@
 // two apart (ErrUnparseable), because the file carries placement decisions —
 // projectAliases — and answering a file engram cannot read with defaults would
 // promote an aliased project's memories into global/ off a file it never saw.
-// Update is the write path the app uses, and neither it nor Save writes over a
-// file that did not parse, so no writer can replace the user's settings with
-// defaults; the write itself is atomic (see Save), so no writer can create the
-// unparseable file in the first place. A write failure is returned, and stays
+// Update is the one write path, and it never writes over a file that did not
+// parse, so no writer can replace the user's settings with defaults; the write
+// itself is atomic (see save), so no writer can create the unparseable file in
+// the first place. A write failure is returned, and stays
 // non-fatal to the caller, which reports it.
 package config
 
@@ -266,7 +266,10 @@ func knownKeys() map[string]bool {
 	return out
 }
 
-// Save writes the config, creating the directory if needed. The write is
+// save writes c, with unknown keys (see Update) merged back into the JSON,
+// creating the directory if needed. Update is its one caller, and reads the file
+// first, so save never runs over a file that could not be read or parsed. The
+// write is
 // atomic — a temp file beside it, then a rename — because os.WriteFile
 // truncates before it writes, and engram writes this file often: every 1/2/3
 // theme keypress and every >alias. Interrupted between the truncate and the
@@ -289,22 +292,6 @@ func knownKeys() map[string]bool {
 // *directory*, which os.WriteFile did not once the file existed. A read-only
 // config dir holding a writable config.json now fails to save rather than
 // saving non-atomically — the rarer situation, and the better failure.
-//
-// Save replaces every setting Config has a field for with c's, so a caller that
-// means to change one setting wants Update. Like Update it refuses over a file
-// it could not read or parse: dropping that error made Save the one writer that
-// replaced a broken but recoverable config, unknown keys and all.
-func Save(c Config) error {
-	// Keep keys Config has no field for, exactly as Update does — a Save after a
-	// Read must not be the one path that still drops them.
-	_, unknown, err := readFile()
-	if err != nil {
-		return err
-	}
-	return save(c, unknown)
-}
-
-// save is Save with unknown keys (see Update) merged back into the written JSON.
 func save(c Config, unknown map[string]json.RawMessage) error {
 	p, err := Path()
 	if err != nil {
@@ -358,7 +345,7 @@ func save(c Config, unknown map[string]json.RawMessage) error {
 	return os.Rename(tmp, p)
 }
 
-// openTarget is the mode Save's output should end up with, whether the config
+// openTarget is the mode save's output should end up with, whether the config
 // already exists, and the one refusal os.WriteFile gave for free. It opens the
 // target for writing — the access the old write asked for, without its
 // truncate — because a rename never opens the file it replaces: it needs write

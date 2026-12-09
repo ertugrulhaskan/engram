@@ -127,7 +127,6 @@ type Project struct {
     Name      string // friendly (basename of decoded path)
     Dir       string // decoded absolute project dir (best-effort)
     MemoryDir string // .../memory
-    Remote    string // git remote URL — Phase 2, empty in Phase 1
 }
 
 // DocFile is a read-only instruction file surfaced in the /files source
@@ -138,7 +137,7 @@ type DocFile struct {
     Kind              DocKind     // "rules" (the instruction files) | "index" (MEMORY.md)
     Provider          DocProvider // "claude" | "agents" | "gemini" | "copilot"
     Scope             string      // "global" or the project name
-    ProjectName, ProjectDir, MemoryDir string
+    ProjectDir, MemoryDir string    // "" for a global doc
     Modified          time.Time
 }
 // Kind and Provider are deliberately separate dimensions: every instruction file
@@ -283,7 +282,8 @@ unparseable (`ErrUnparseable`; an empty file counts as absent, there being nothi
 to protect), so every writer — `>alias`, the theme keys, the seeded
 settings file — refuses rather than replacing the user's settings with defaults, and
 says so. Its counterpart is that engram must not be able to *create* such a file:
-`config.Save` writes a temp file beside the target and renames it over, because
+the write under `config.Update` (`save`) puts a temp file beside the target and renames
+it over, because
 `os.WriteFile` truncates before it writes and this file is written on every `1`/`2`/`3`
 keypress and every `>alias` — interrupted between the two, it would leave a half-object
 that `Read` reports as `ErrUnparseable` and startup treats as fatal, and the repair that
@@ -815,20 +815,24 @@ engram/
             discover.go      # the shared projects walk (eachProject/allProjects) + scanRoots; decode paths, fs signature; IsDir and RealPath (the TUI asks instead of stat-ing)
             parse.go         # frontmatter + index parsing, fallbacks
             index.go         # MEMORY.md index upsert / remove / reconcile (bullet = the link that closes the bullet's own first bracket, not a later one in its text; only a bare .md target, taken literally, is a memory bullet; one line per bullet; no write when nothing changes; an unreadable file is not drift); atomic temp+rename write that keeps a symlinked index, refuses a read-only one, and writes a hard-linked one in place
+            links_unix.go    # hardLinked (build tag !windows): whether a file has more than one hard link (Stat_t.Nlink), so index.go writes such a MEMORY.md in place
+            links_windows.go # hardLinked on Windows: always false (native Windows is out of scope; this keeps the package building)
             docs.go          # read-only instruction-file + MEMORY.md discovery/signature (the /files source; a rule directory that is a symlink is followed); DocsCaps (zero: read-only)
             edit.go          # create (O_EXCL, never through a symlink, never under MEMORY.md's own name in any case) / delete / open-in-$EDITOR
             frontmatter.go   # engram: block (EngramMeta incl. syncedHash) — lossless round-trip; EngramPresent / HasEngramLine (a block, or its line when the YAML fails); ContentDigest / ShareContent (which refuses a frontmatter it cannot split safely, as WriteEngram does)
         plan/                # discover plan-mode plans under ~/.claude/plans; Caps — view + delete only
-        config/              # settings under the XDG config dir; Read tells absent from unparseable, Update is the one write path (never over a file that didn't parse) and keeps keys Config has no field for; Exists (for the TUI), Save is atomic (temp file + rename) and writes plain JSON (trailing newline, no HTML escapes); Dir() base-path helper (a relative XDG_CONFIG_HOME is ignored)
+        config/              # settings under the XDG config dir; Read tells absent from unparseable, Update is the one write path (never over a file that didn't parse) and keeps keys Config has no field for; Exists (for the TUI); the write (save, called only by Update) is atomic (temp file + rename) and writes plain JSON (trailing newline, no HTML escapes); Dir() base-path helper (a relative XDG_CONFIG_HOME is ignored)
         team/                # NO UI here — shared team store over git (Phase 2)
             team.go          # package doc + Dir() (managed clone path) + IsInitialized()
             remote.go        # NormalizeRemote: git remote URL → canonical host/path key
             identity.go      # ProjectKey (git remote → key; ErrNoRemote by exit status), ClassifyRemote, ResolveKey (the one remote-first / alias fallback rule)
             alias.go         # NormalizeAlias / AliasKey / IsAliasKey / CleanAliases: the alias fallback for a project with no remote (projects/alias/<name>/)
             init.go          # InitTeam: clone team repo, scaffold empty layout, commit, push (engram init-team)
-            promote.go       # Promote a memory into the store (global/ or projects/<key>/), stamp the anchor, remove the copy a rename left under the old name, commit, push
+            detach_unix.go   # detach (build tag !windows): runs a network git command in its own session with no controlling terminal, so an ssh prompt fails instead of drawing over the TUI
+            detach_windows.go # detach on Windows: a no-op (native Windows is out of scope; this keeps the package building)
+            promote.go       # PromoteBatch: promote memories into the store (global/ or projects/<key>/) as one commit, stamp the anchor, remove the copy a rename left under the old name, push; a single promote is a one-item batch
             scan.go          # ScanForSecrets: read a file and run internal/secrets over it (IO kept out of the TUI)
-            pull.go          # Pull project team memories; anchor-driven fast-forward vs conflict (decidePull)
+            pull.go          # PullPlan (fetch, then the accounting with no local write) / PullApply (write the confirmed plan): pull project team memories; anchor-driven fast-forward vs conflict (decidePull)
             status.go        # SyncStates + relationOf: read-only direction-aware sync state (synced/behind/ahead/conflict/unknown/missing)
             storetime.go     # StoreLastChange: the last git commit time over every store copy of an id (the "store advanced" stamp)
             withdraw.go      # Withdraw: owner-only removal of every same-id store copy + .engram-withdrawn tombstone; local reset only once pushed
@@ -982,7 +986,7 @@ The vendors' **global** files are read as well, from the `globalRuleFiles` table
 scope. `claudeLayout` puts them in reach by resolving the home dir — it walks up from the
 projects root to `~/.claude` and up once more — so the tree stays redirectable to a temp
 dir in tests. A global doc belongs to no project, so it carries empty
-`ProjectName`/`ProjectDir`/`MemoryDir`, exactly as `~/.claude/CLAUDE.md` always has. The
+`ProjectDir`/`MemoryDir`, exactly as `~/.claude/CLAUDE.md` always has. The
 TUI reads that as "no repo to open": `assistantContext` returns `claudeHome()` when both
 dirs are empty, so the `@` handoff launches in `~/.claude` rather than in an unrelated project.
 A project row with no memory dir (a scan-root project Claude Code has never opened) launches in

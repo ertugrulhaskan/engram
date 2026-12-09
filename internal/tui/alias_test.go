@@ -287,7 +287,7 @@ func TestAliasRefusedWhenTaken(t *testing.T) {
 	stale := filepath.Join(t.TempDir(), "gone", "memory")
 	cfg := loadCfg()
 	cfg.ProjectAliases = map[string]string{stale: "acme-app"}
-	if err := config.Save(cfg); err != nil {
+	if err := writeConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	got.aliases, got.aliasDropped = team.CleanAliases(cfg.ProjectAliases)
@@ -370,7 +370,7 @@ func TestAliasClearWorksOnARefusedProject(t *testing.T) {
 	}
 	m.rows[m.cursor].item.ProjectDir = home
 	// Seeded the way a hand edit would, bypassing actionAlias's own guards.
-	if err := config.Save(config.Config{ProjectAliases: map[string]string{memDir: "personal"}}); err != nil {
+	if err := writeConfig(config.Config{ProjectAliases: map[string]string{memDir: "personal"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
@@ -637,14 +637,14 @@ func TestBareAliasNamesADroppedEntry(t *testing.T) {
 // >alias could report "entries were ignored" about an entry that was just
 // removed or replaced.
 func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
-	// Its own config dir: this test seeds the file with config.Save, which
+	// Its own config dir: this test seeds the file with writeConfig, which
 	// replaces every setting. Without the redirect it did that to the real one.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := ready(t)
 	memDir := remoteless(t, &m)
 	// Seeded the way a hand edit would: a space is not a valid alias, so
 	// CleanAliases drops the entry and the poll would report it.
-	if err := config.Save(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
+	if err := writeConfig(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)
@@ -663,7 +663,7 @@ func TestAliasWriteAdoptsTheDroppedList(t *testing.T) {
 	}
 
 	// The set path, replacing a malformed entry with a valid one.
-	if err := config.Save(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
+	if err := writeConfig(config.Config{ProjectAliases: map[string]string{memDir: "My App"}}); err != nil {
 		t.Fatal(err)
 	}
 	m.aliases, m.aliasDropped = team.CleanAliases(loadCfg().ProjectAliases)

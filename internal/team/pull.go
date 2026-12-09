@@ -17,7 +17,7 @@ type ProjectTarget struct {
 	MemoryDir string
 }
 
-// PullResult summarizes a Pull.
+// PullResult summarizes a pull: what PullPlan would do, or what PullApply did.
 type PullResult struct {
 	Placed    int // new team memories written into a matching local project
 	Updated   int // existing local copy fast-forwarded to the store (local was unchanged since sync)
@@ -29,32 +29,7 @@ type PullResult struct {
 	Demoted   int // the owner's own withdrawn copies reset to scope:personal — kept, not deleted
 }
 
-// Pull fetches the team store and copies project-scoped team memories into the
-// matching local projects' memory dirs. It never overwrites a differing local file
-// (that's a conflict for the user to resolve); identical files are no-ops; memories
-// with no matching local project are skipped. A global-scoped memory is never
-// *placed* — it belongs to no project, so the store is its home until the user
-// promotes it into one — but a local copy the user already holds is reconciled
-// with the same direction-aware safety as a project memory. Touched MEMORY.md
-// indexes are reconciled. Matching is by engram.id, not filename.
-func Pull(targets []ProjectTarget) (PullResult, error) {
-	storeMu.Lock()
-	defer storeMu.Unlock()
-	dir, err := storeReady()
-	if err != nil {
-		return PullResult{}, err
-	}
-	if err := fetchStore(dir); err != nil {
-		return PullResult{}, err
-	}
-	res, err := applyPull(dir, targets, true)
-	if err == nil {
-		flushStore(dir)
-	}
-	return res, err
-}
-
-// PullPlan fetches the team store and returns the accounting a Pull would
+// PullPlan fetches the team store and returns the accounting PullApply would
 // produce — same walk, same decisions — without writing anything to a local
 // memory dir. The fetch itself is safe pre-confirm: it updates only the store's
 // cache repo (fast-forwarding it, or rebasing a commit a failed push left
@@ -76,6 +51,15 @@ func PullPlan(targets []ProjectTarget) (PullResult, error) {
 // PullApply is the write half of a confirmed plan: the same walk with writes
 // on, against the store state PullPlan already fetched — no second fetch, so
 // the accounting the user confirmed is the accounting that is applied.
+//
+// It copies project-scoped team memories into the matching local projects'
+// memory dirs. It never overwrites a differing local file (that's a conflict for
+// the user to resolve); identical files are no-ops; memories with no matching
+// local project are skipped. A global-scoped memory is never *placed* — it
+// belongs to no project, so the store is its home until the user promotes it
+// into one — but a local copy the user already holds is reconciled with the same
+// direction-aware safety as a project memory. Touched MEMORY.md indexes are
+// reconciled. Matching is by engram.id, not filename.
 func PullApply(targets []ProjectTarget) (PullResult, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -428,7 +412,7 @@ func applyPull(dir string, targets []ProjectTarget, write bool) (PullResult, err
 	return res, nil
 }
 
-// pullAction is what Pull should do with a local team memory that differs from
+// pullAction is what a pull should do with a local team memory that differs from
 // its store copy, decided from the local file's recorded base anchor.
 type pullAction int
 

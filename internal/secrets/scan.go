@@ -368,7 +368,7 @@ func firstMatch(r rule, text string) string {
 
 // The entropy layer catches what the pattern layers structurally cannot: a
 // blandly-named variable holding a raw generated value, matched by neither a
-// provider format nor a secret-ish identifier. Promote pushes to git, where a
+// provider format nor a secret-ish identifier. A promote pushes to git, where a
 // leaked credential is effectively permanent, so this is the one path where a
 // false negative cannot be walked back.
 //

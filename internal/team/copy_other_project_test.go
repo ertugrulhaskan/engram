@@ -16,7 +16,7 @@ func TestPromoteOfACopyInAnotherProjectKeepsTheOriginalsStoreCopy(t *testing.T) 
 	root, bare, writeMem := batchStore(t)
 
 	a := writeMem("a.md", "shared from project A")
-	if _, err := Promote(a, "global"); err != nil {
+	if _, err := promote(a, "global"); err != nil {
 		t.Fatalf("promote from A: %v", err)
 	}
 	if !remoteHas(t, root, bare, filepath.Join("global", "a.md")) {
@@ -37,7 +37,7 @@ func TestPromoteOfACopyInAnotherProjectKeepsTheOriginalsStoreCopy(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	if _, err := Promote(b, "global"); err != nil {
+	if _, err := promote(b, "global"); err != nil {
 		t.Fatalf("promote from B: %v", err)
 	}
 
@@ -61,7 +61,7 @@ func cloneRename(t *testing.T, placement string, listClone bool) (oldID, newID s
 	t.Helper()
 	root, bare, writeMem := batchStore(t)
 	old := writeMem("old-name.md", "shared")
-	if _, err := Promote(old, placement); err != nil {
+	if _, err := promote(old, placement); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	raw, err := os.ReadFile(old)
@@ -143,7 +143,7 @@ func TestGlobalPlacementIgnoresCloneDirs(t *testing.T) {
 func TestUnknownProjectsLayoutKeepsTheStoreCopyAndTheID(t *testing.T) {
 	root, bare, writeMem := batchStore(t)
 	old := writeMem("a.md", "shared")
-	if _, err := Promote(old, "global"); err != nil {
+	if _, err := promote(old, "global"); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	raw, err := os.ReadFile(old)
@@ -160,7 +160,7 @@ func TestUnknownProjectsLayoutKeepsTheStoreCopyAndTheID(t *testing.T) {
 	if err := os.Rename(old, moved); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(moved, "global"); err != nil {
+	if _, err := promote(moved, "global"); err != nil {
 		t.Fatalf("promote after the move: %v", err)
 	}
 	raw, err = os.ReadFile(moved)

@@ -109,7 +109,7 @@ func TestSymmetricPromoteAndPullBetweenTwoInstalls(t *testing.T) {
 	if err := os.WriteFile(pathA, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := Promote(pathA, key)
+	pushed, err := promote(pathA, key)
 	if err != nil {
 		t.Fatalf("A Promote: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestSymmetricPromoteAndPullBetweenTwoInstalls(t *testing.T) {
 	if err := InitTeam("file://" + bare); err != nil {
 		t.Fatalf("B InitTeam: %v", err)
 	}
-	res, err := Pull(targetsB)
+	res, err := pull(targetsB)
 	if err != nil {
 		t.Fatalf("B Pull: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestSymmetricPromoteAndPullBetweenTwoInstalls(t *testing.T) {
 
 	// A second pull is a no-op rather than a re-place, which is what proves B's
 	// anchor matches the store instead of merely looking similar.
-	if res, err = Pull(targetsB); err != nil {
+	if res, err = pull(targetsB); err != nil {
 		t.Fatalf("B Pull (second): %v", err)
 	}
 	if res.UpToDate != 1 || res.Placed != 0 || res.Conflicts != 0 {
@@ -185,7 +185,7 @@ func TestSymmetricPromoteAndPullBetweenTwoInstalls(t *testing.T) {
 	}
 
 	useInstall(t, rootB, emailB)
-	res, err = Pull(targetsB)
+	res, err = pull(targetsB)
 	if err != nil {
 		t.Fatalf("B Pull (after withdraw): %v", err)
 	}
@@ -272,7 +272,7 @@ func TestSymmetricConflictAndResolveBetweenTwoInstalls(t *testing.T) {
 	if err := os.WriteFile(pathA, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if pushed, err := Promote(pathA, key); err != nil || !pushed {
+	if pushed, err := promote(pathA, key); err != nil || !pushed {
 		t.Fatalf("A Promote: pushed=%v err=%v", pushed, err)
 	}
 
@@ -280,7 +280,7 @@ func TestSymmetricConflictAndResolveBetweenTwoInstalls(t *testing.T) {
 	if err := InitTeam("file://" + bare); err != nil {
 		t.Fatalf("B InitTeam: %v", err)
 	}
-	if res, err := Pull(targetsB); err != nil || res.Placed != 1 {
+	if res, err := pull(targetsB); err != nil || res.Placed != 1 {
 		t.Fatalf("B Pull = %+v err=%v, want Placed=1", res, err)
 	}
 	pathB := soleMemory(t, memDirB)
@@ -294,7 +294,7 @@ func TestSymmetricConflictAndResolveBetweenTwoInstalls(t *testing.T) {
 	if err := os.WriteFile(pathA, []byte(setBody(string(rawA), baseBody+lineA)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if pushed, err := Promote(pathA, key); err != nil || !pushed {
+	if pushed, err := promote(pathA, key); err != nil || !pushed {
 		t.Fatalf("A re-Promote: pushed=%v err=%v", pushed, err)
 	}
 
@@ -312,7 +312,7 @@ func TestSymmetricConflictAndResolveBetweenTwoInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Pull(targetsB)
+	res, err := pull(targetsB)
 	if err != nil {
 		t.Fatalf("B Pull (diverged): %v", err)
 	}
@@ -365,21 +365,21 @@ func TestSymmetricConflictAndResolveBetweenTwoInstalls(t *testing.T) {
 	if st, err := SyncStates([]memory.Memory{{Path: pathB, Raw: string(rawB2)}}); err != nil || st[pathB] != StateLocalAhead {
 		t.Fatalf("B state after merge-resolve = %v (err=%v), want StateLocalAhead", st[pathB], err)
 	}
-	if res, err = Pull(targetsB); err != nil || res.Ahead != 1 || res.Conflicts != 0 {
+	if res, err = pull(targetsB); err != nil || res.Ahead != 1 || res.Conflicts != 0 {
 		t.Fatalf("B Pull (post-resolve) = %+v err=%v, want Ahead=1 with no re-conflict", res, err)
 	}
 
 	// --- B shares the resolution; B now reads synced and pulls clean ---
-	if pushed, err := Promote(pathB, key); err != nil || !pushed {
+	if pushed, err := promote(pathB, key); err != nil || !pushed {
 		t.Fatalf("B Promote (merge): pushed=%v err=%v", pushed, err)
 	}
-	if res, err = Pull(targetsB); err != nil || res.UpToDate != 1 || res.Conflicts != 0 {
+	if res, err = pull(targetsB); err != nil || res.UpToDate != 1 || res.Conflicts != 0 {
 		t.Fatalf("B Pull (after sharing) = %+v err=%v, want UpToDate=1", res, err)
 	}
 
 	// --- A takes B's resolution as a clean fast-forward — the resolve did not strand A ---
 	useInstall(t, rootA, emailA)
-	res, err = Pull(targetsA)
+	res, err = pull(targetsA)
 	if err != nil {
 		t.Fatalf("A Pull (resolution): %v", err)
 	}

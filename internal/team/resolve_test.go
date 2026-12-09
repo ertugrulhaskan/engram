@@ -34,7 +34,7 @@ func TestConflictResolveFrontmatterAndMarkers(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\n# Note\n\nbody\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil {
+	if _, err := promote(memPath, "global"); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestConflictResolve(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\n# Note\n\nlocal body\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil {
+	if _, err := promote(memPath, "global"); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 
@@ -235,7 +235,7 @@ func TestBeginConflictResolveReturnsSides(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\nBackups\n=======\n\nkeep 30 days\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil {
+	if _, err := promote(memPath, "global"); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 	// The store advances; the local copy keeps its own text and its old anchor.
@@ -311,7 +311,7 @@ func TestResolveSessionIdenticalIsByteExact(t *testing.T) {
 	if err := os.WriteFile(memPath, []byte("---\nname: note\n---\n# Note\n\nbody\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(memPath, "global"); err != nil {
+	if _, err := promote(memPath, "global"); err != nil {
 		t.Fatalf("Promote: %v", err)
 	}
 
@@ -384,7 +384,7 @@ func TestBeginConflictResolveNamesTheCopyItCannotSplit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, _, writeMem := batchStore(t)
 			mem := writeMem("note.md", "body")
-			if _, err := Promote(mem, "global"); err != nil {
+			if _, err := promote(mem, "global"); err != nil {
 				t.Fatalf("Promote: %v", err)
 			}
 			target := mem

@@ -26,7 +26,7 @@ const (
 // memory's Path. It is read-only and best-effort: when no team store is
 // initialized it returns an empty map, so a caller can treat any missing key as
 // StateNone. Only team-scoped memories get an entry; personal/unstamped ones map
-// to StateNone. Matching is by engram.id, never by filename — mirroring Pull, and
+// to StateNone. Matching is by engram.id, never by filename — mirroring the pull, and
 // the content compare is line-ending tolerant (sameContent).
 func SyncStates(mems []memory.Memory) (map[string]SyncState, error) {
 	out := make(map[string]SyncState, len(mems))
@@ -65,7 +65,7 @@ func SyncStates(mems []memory.Memory) (map[string]SyncState, error) {
 
 // classify decides a present team memory's state against the store copies of its
 // id. It digests the local copy and every store copy, then defers to relationOf —
-// the one place the direction rule lives (shared with Pull's decidePull).
+// the one place the direction rule lives (shared with applyPull's decidePull).
 func classify(local, base string, copies []string) SyncState {
 	localHash, err := memory.ContentDigest(local)
 	if err != nil {
@@ -75,7 +75,7 @@ func classify(local, base string, copies []string) SyncState {
 }
 
 // relationOf is the single source of the sync-direction rule, shared by SyncStates
-// (which maps it to a badge) and Pull (which maps it to an action). Given the local
+// (which maps it to a badge) and applyPull (which maps it to an action). Given the local
 // content digest, the base anchor, and the set of store-copy digests, it returns:
 // Synced (content matches a store copy), Incoming (local at base, store moved),
 // LocalAhead (local moved, store at base), Diverged (both moved), or a

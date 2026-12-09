@@ -108,7 +108,7 @@ func TestPromoteRefusesSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Promote(memPath, key); err == nil {
+	if _, err := promote(memPath, key); err == nil {
 		t.Error("promote through a symlink must be refused")
 	}
 	if b, _ := os.ReadFile(outside); string(b) != "ORIGINAL" {
@@ -148,7 +148,7 @@ func TestPullSkipsSymlinkEntry(t *testing.T) {
 	if err := os.MkdirAll(memDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Pull([]ProjectTarget{{Key: key, MemoryDir: memDir}}); err != nil {
+	if _, err := pull([]ProjectTarget{{Key: key, MemoryDir: memDir}}); err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(memDir, "evil.md")); !os.IsNotExist(err) {
@@ -211,7 +211,7 @@ func TestPullWithdrawalKeepsLocalEdits(t *testing.T) {
 	addWithdrawn(teamDir, "ED-1", "edited.md")
 	addWithdrawn(teamDir, "CL-1", "clean.md")
 
-	res, err := Pull([]ProjectTarget{{Key: key, MemoryDir: memDir}})
+	res, err := pull([]ProjectTarget{{Key: key, MemoryDir: memDir}})
 	if err != nil {
 		t.Fatalf("Pull: %v", err)
 	}

@@ -101,12 +101,11 @@ func TestPreviewDefangsTerminalEscapes(t *testing.T) {
 			Body:  "Body " + osc + " text.\n",
 			// The Detail line is the newest path and the one that bypasses
 			// glamour entirely, going straight through clip to the terminal.
-			Detail:      "applies to " + osc + "*.ts",
-			Kind:        memory.DocRules,
-			Provider:    memory.ProviderCursor,
-			Scope:       "cloned",
-			ProjectName: "cloned",
-			ProjectDir:  projDir,
+			Detail:     "applies to " + osc + "*.ts",
+			Kind:       memory.DocRules,
+			Provider:   memory.ProviderCursor,
+			Scope:      "cloned",
+			ProjectDir: projDir,
 		},
 	}
 	var tm tea.Model = New(nil, nil, docs, config.Config{})
@@ -228,14 +227,13 @@ func TestPreviewDropsMarkdownHyperlinks(t *testing.T) {
 	const body = "See [https://example.com/docs](file:///etc/hosts) and [the guide](https://example.com/guide).\n"
 	projDir := "/Users/me/code/cloned"
 	docs := []memory.DocFile{{
-		Path:        projDir + "/.cursor/rules/links.mdc",
-		Title:       "links.mdc",
-		Body:        body,
-		Kind:        memory.DocRules,
-		Provider:    memory.ProviderCursor,
-		Scope:       "cloned",
-		ProjectName: "cloned",
-		ProjectDir:  projDir,
+		Path:       projDir + "/.cursor/rules/links.mdc",
+		Title:      "links.mdc",
+		Body:       body,
+		Kind:       memory.DocRules,
+		Provider:   memory.ProviderCursor,
+		Scope:      "cloned",
+		ProjectDir: projDir,
 	}}
 	var tm tea.Model = New(nil, nil, docs, config.Config{})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
@@ -319,14 +317,13 @@ func TestPreviewDropsEscapesDecodedFromEntities(t *testing.T) {
 		"last &#27;]8;;https://example.com line\n"
 	projDir := "/Users/me/code/cloned"
 	docs := []memory.DocFile{{
-		Path:        projDir + "/.cursor/rules/esc.mdc",
-		Title:       "esc.mdc",
-		Body:        body,
-		Kind:        memory.DocRules,
-		Provider:    memory.ProviderCursor,
-		Scope:       "cloned",
-		ProjectName: "cloned",
-		ProjectDir:  projDir,
+		Path:       projDir + "/.cursor/rules/esc.mdc",
+		Title:      "esc.mdc",
+		Body:       body,
+		Kind:       memory.DocRules,
+		Provider:   memory.ProviderCursor,
+		Scope:      "cloned",
+		ProjectDir: projDir,
 	}}
 	var tm tea.Model = New(nil, nil, docs, config.Config{})
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 160, Height: 30})

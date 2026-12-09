@@ -56,7 +56,7 @@ func TestRoundTrip(t *testing.T) {
 	// != — reflect.DeepEqual is now the round-trip check, and it also proves the
 	// slice survives the JSON round trip rather than coming back nil.
 	want := Config{Theme: "crt", Editor: "code --wait", ScanRoots: []string{"~/code", "/srv/work"}}
-	if err := Save(want); err != nil {
+	if err := writeConfig(want); err != nil {
 		t.Fatal(err)
 	}
 	if got := load(); !reflect.DeepEqual(got, want) {
@@ -66,12 +66,19 @@ func TestRoundTrip(t *testing.T) {
 	// An omitted scanRoots must load as nil, not an empty non-nil slice, so a
 	// config written before this field existed still round-trips unchanged.
 	bare := Config{Theme: "midnight"}
-	if err := Save(bare); err != nil {
+	if err := writeConfig(bare); err != nil {
 		t.Fatal(err)
 	}
 	if got := load(); got.ScanRoots != nil {
 		t.Errorf("absent scanRoots loaded as %#v, want nil", got.ScanRoots)
 	}
+}
+
+// writeConfig writes c as the whole config through Update, the one write path,
+// so every field takes c's value. The tests below use it to reach save's
+// atomic write.
+func writeConfig(c Config) error {
+	return Update(func(cur *Config) error { *cur = c; return nil })
 }
 
 // load is Read with the error dropped. Tests that assert on a written value
@@ -83,7 +90,7 @@ func load() Config {
 	return c
 }
 
-// Save must not be able to leave a file engram then refuses to launch from.
+// A write must not be able to leave a file engram then refuses to launch from.
 // os.WriteFile truncates before it writes, and Read now reports a half-written
 // file as ErrUnparseable, which main.go treats as fatal — so the write goes to
 // a temp file beside the target and is renamed over it.
@@ -99,11 +106,11 @@ func load() Config {
 // read-only config dir holding a writable config.json now fails to save rather
 // than saving non-atomically. That is the rarer situation, and failing loudly
 // there beats a torn file that stops engram from starting.
-func TestSaveReplacesTheFileRatherThanTruncatingIt(t *testing.T) {
+func TestUpdateReplacesTheFileRatherThanTruncatingIt(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := Save(Config{Theme: "crt"}); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := writeConfig(Config{Theme: "crt"}); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 	p, err := Path()
 	if err != nil {
@@ -121,11 +128,11 @@ func TestSaveReplacesTheFileRatherThanTruncatingIt(t *testing.T) {
 		return st
 	}
 	before := stat()
-	if err := Save(Config{Theme: "paperback"}); err != nil {
-		t.Fatalf("second Save: %v", err)
+	if err := writeConfig(Config{Theme: "paperback"}); err != nil {
+		t.Fatalf("second write: %v", err)
 	}
 	if after := stat(); os.SameFile(before, after) {
-		t.Error("the config is the same file after a Save — it was truncated in place, not renamed over")
+		t.Error("the config is the same file after a write — it was truncated in place, not renamed over")
 	}
 	if got := load(); got.Theme != "paperback" {
 		t.Errorf("theme = %q, want the second write", got.Theme)
@@ -149,11 +156,11 @@ func TestSaveReplacesTheFileRatherThanTruncatingIt(t *testing.T) {
 // deliberately: os.WriteFile applied its perm only when *creating*, leaving a
 // mode the user had set alone on every later write. Losing that would silently
 // widen a config holding the editor command, scan roots and project aliases.
-func TestSavePreservesTheFileMode(t *testing.T) {
+func TestUpdatePreservesTheFileMode(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if err := Save(Config{Theme: "crt"}); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := writeConfig(Config{Theme: "crt"}); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 	p, err := Path()
 	if err != nil {
@@ -162,23 +169,23 @@ func TestSavePreservesTheFileMode(t *testing.T) {
 	if err := os.Chmod(p, 0o600); err != nil {
 		t.Fatalf("Chmod: %v", err)
 	}
-	if err := Save(Config{Theme: "paperback"}); err != nil {
-		t.Fatalf("second Save: %v", err)
+	if err := writeConfig(Config{Theme: "paperback"}); err != nil {
+		t.Fatalf("second write: %v", err)
 	}
 	st, err := os.Stat(p)
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
 	}
 	if got := st.Mode().Perm(); got != 0o600 {
-		t.Errorf("config mode = %v after a Save, want the 0600 the user set", got)
+		t.Errorf("config mode = %v after a write, want the 0600 the user set", got)
 	}
 }
 
 // A config.json that a dotfiles manager symlinks into a repo must keep
 // receiving engram's writes. os.WriteFile wrote *through* the link; a bare
 // rename would replace the link with a regular file and silently strand the
-// repo copy, so Save resolves the link first and renames onto the real file.
-func TestSaveFollowsASymlinkedConfig(t *testing.T) {
+// repo copy, so save resolves the link first and renames onto the real file.
+func TestUpdateFollowsASymlinkedConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 	p, err := Path()
@@ -196,15 +203,15 @@ func TestSaveFollowsASymlinkedConfig(t *testing.T) {
 	if err := os.Symlink(repo, p); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := Save(Config{Theme: "paperback"}); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := writeConfig(Config{Theme: "paperback"}); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 	st, err := os.Lstat(p)
 	if err != nil {
 		t.Fatalf("Lstat: %v", err)
 	}
 	if st.Mode()&os.ModeSymlink == 0 {
-		t.Error("Save replaced the symlink with a regular file — the dotfiles copy is stranded")
+		t.Error("the write replaced the symlink with a regular file — the dotfiles copy is stranded")
 	}
 	got, err := os.ReadFile(repo)
 	if err != nil {
@@ -227,9 +234,9 @@ func TestSaveFollowsASymlinkedConfig(t *testing.T) {
 
 // The dotfiles bootstrap order: the link is made before the repo copy exists.
 // EvalSymlinks fails on a dangling link, and falling back to the link's own
-// path would have the rename eat the link — so Save follows it by hand and
+// path would have the rename eat the link — so save follows it by hand and
 // creates the target, which is what os.WriteFile did.
-func TestSaveFollowsADanglingSymlink(t *testing.T) {
+func TestUpdateFollowsADanglingSymlink(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	p, err := Path()
 	if err != nil {
@@ -242,15 +249,15 @@ func TestSaveFollowsADanglingSymlink(t *testing.T) {
 	if err := os.Symlink(repo, p); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := Save(Config{Theme: "paperback"}); err != nil {
-		t.Fatalf("Save: %v", err)
+	if err := writeConfig(Config{Theme: "paperback"}); err != nil {
+		t.Fatalf("write: %v", err)
 	}
 	st, err := os.Lstat(p)
 	if err != nil {
 		t.Fatalf("Lstat: %v", err)
 	}
 	if st.Mode()&os.ModeSymlink == 0 {
-		t.Fatal("Save replaced the dangling symlink with a regular file — the link is gone for good")
+		t.Fatal("the write replaced the dangling symlink with a regular file — the link is gone for good")
 	}
 	got, err := os.ReadFile(repo)
 	if err != nil {
@@ -297,16 +304,16 @@ func TestReadTreatsAnEmptyFileAsAbsent(t *testing.T) {
 	}
 }
 
-// TestSaveRefusesAReadOnlyConfig pins the guard os.WriteFile gave for free and
+// TestUpdateRefusesAReadOnlyConfig pins the guard os.WriteFile gave for free and
 // the atomic write has to ask for by hand: a rename replaces the file without
 // opening it, so without the probe a chmod 444 config was rewritten in place
 // and re-chmodded, with nothing to show it had happened.
-func TestSaveRefusesAReadOnlyConfig(t *testing.T) {
+func TestUpdateRefusesAReadOnlyConfig(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through any mode")
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := Save(Config{Theme: "crt"}); err != nil {
+	if err := writeConfig(Config{Theme: "crt"}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := Path()
@@ -321,8 +328,8 @@ func TestSaveRefusesAReadOnlyConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Save(Config{Theme: "dark"}); !errors.Is(err, fs.ErrPermission) {
-		t.Fatalf("Save over a read-only config = %v; want a permission error", err)
+	if err := writeConfig(Config{Theme: "dark"}); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Update over a read-only config = %v; want a permission error", err)
 	}
 	after, err := os.ReadFile(p)
 	if err != nil {

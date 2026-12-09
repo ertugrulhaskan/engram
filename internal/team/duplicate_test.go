@@ -23,14 +23,14 @@ func TestRepromoteAfterRenameReplacesTheOldStoreCopy(t *testing.T) {
 	newRel := filepath.Join("projects", key, "new-name.md")
 
 	old := writeMem("old-name.md", "first")
-	if _, err := Promote(old, key); err != nil {
+	if _, err := promote(old, key); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	renamed := filepath.Join(filepath.Dir(old), "new-name.md")
 	if err := os.Rename(old, renamed); err != nil {
 		t.Fatal(err)
 	}
-	if pushed, err := Promote(renamed, key); err != nil || !pushed {
+	if pushed, err := promote(renamed, key); err != nil || !pushed {
 		t.Fatalf("promote after rename: pushed=%v err=%v", pushed, err)
 	}
 	if !remoteHas(t, root, bare, newRel) {
@@ -50,7 +50,7 @@ func TestRepromoteAfterRenameReplacesTheOldStoreCopy(t *testing.T) {
 		if err := os.WriteFile(renamed, []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if pushed, err := Promote(renamed, key); err != nil || !pushed {
+		if pushed, err := promote(renamed, key); err != nil || !pushed {
 			t.Fatalf("promote of edit %q: pushed=%v err=%v", body, pushed, err)
 		}
 	}
@@ -68,14 +68,14 @@ func TestRepromoteAfterRenameLeavesOtherCopiesAlone(t *testing.T) {
 	if _, err := PromoteBatch([]PromoteItem{{Path: mem, Placement: key}, {Path: other, Placement: key}}); err != nil {
 		t.Fatalf("promote: %v", err)
 	}
-	if _, err := Promote(mem, "global"); err != nil {
+	if _, err := promote(mem, "global"); err != nil {
 		t.Fatalf("promote to global: %v", err)
 	}
 	renamed := filepath.Join(filepath.Dir(mem), "renamed.md")
 	if err := os.Rename(mem, renamed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(renamed, "global"); err != nil {
+	if _, err := promote(renamed, "global"); err != nil {
 		t.Fatalf("promote after rename: %v", err)
 	}
 
@@ -100,7 +100,7 @@ func TestRefusedRepromoteAfterRenameRestoresTheOldStoreCopy(t *testing.T) {
 	teamDir, _ := Dir()
 
 	old := writeMem("old-name.md", "first")
-	if _, err := Promote(old, key); err != nil {
+	if _, err := promote(old, key); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	renamed := filepath.Join(filepath.Dir(old), "new-name.md")
@@ -112,7 +112,7 @@ func TestRefusedRepromoteAfterRenameRestoresTheOldStoreCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := headSHA(t, teamDir)
-	if _, err := Promote(renamed, key); err == nil {
+	if _, err := promote(renamed, key); err == nil {
 		t.Fatal("a refused push must be an error")
 	}
 	if got := headSHA(t, teamDir); got != before {
@@ -169,7 +169,7 @@ func TestPullPlacesOneFileForAnIDStoredTwiceInOneFolder(t *testing.T) {
 	}
 
 	// A second pull is quiet: nothing new to place, nothing in conflict.
-	again, err := Pull(targets)
+	again, err := pull(targets)
 	if err != nil {
 		t.Fatalf("second Pull: %v", err)
 	}
@@ -203,10 +203,10 @@ func TestPromotingACopyKeepsTheOriginalsStoreCopy(t *testing.T) {
 	t.Run("one at a time", func(t *testing.T) {
 		root, bare, writeMem := batchStore(t)
 		orig := writeMem("original.md", "shared")
-		if _, err := Promote(orig, key); err != nil {
+		if _, err := promote(orig, key); err != nil {
 			t.Fatalf("first promote: %v", err)
 		}
-		if _, err := Promote(duplicate(t, orig), key); err != nil {
+		if _, err := promote(duplicate(t, orig), key); err != nil {
 			t.Fatalf("promote of the copy: %v", err)
 		}
 		if !remoteHas(t, root, bare, copyRel) {
@@ -220,7 +220,7 @@ func TestPromotingACopyKeepsTheOriginalsStoreCopy(t *testing.T) {
 	t.Run("both in one batch", func(t *testing.T) {
 		root, bare, writeMem := batchStore(t)
 		orig := writeMem("original.md", "shared")
-		if _, err := Promote(orig, key); err != nil {
+		if _, err := promote(orig, key); err != nil {
 			t.Fatalf("first promote: %v", err)
 		}
 		dup := duplicate(t, orig)
@@ -265,7 +265,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 			return string(raw)
 		}
 		old := writeMem("old-name.md", "first")
-		if _, err := Promote(old, key); err != nil {
+		if _, err := promote(old, key); err != nil {
 			t.Fatalf("first promote: %v", err)
 		}
 		oldRaw = read(oldRel)
@@ -274,7 +274,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 			t.Fatal(err)
 		}
 		appendLine(t, renamed, "second")
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote after rename: %v", err)
 		}
 		if remoteHas(t, root, bare, oldRel) || !remoteHas(t, root, bare, newRel) {
@@ -298,7 +298,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 		matePush(t, mateClone(t, root, bare), oldRel, asMate(edited(oldRaw)))
 
 		// The local memory equals the new-named copy, so this promote goes through.
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if !remoteHas(t, root, bare, oldRel) {
@@ -313,7 +313,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 		root, bare, renamed, oldRaw, _ := setup(t)
 		matePush(t, mateClone(t, root, bare), oldRel, edited(oldRaw))
 
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if !remoteHas(t, root, bare, oldRel) {
@@ -325,7 +325,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 		root, bare, renamed, _, newRaw := setup(t)
 		matePush(t, mateClone(t, root, bare), oldRel, asMate(newRaw))
 
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if remoteHas(t, root, bare, oldRel) {
@@ -341,7 +341,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 		matePush(t, mateClone(t, root, bare), oldRel, asMate(edited(newRaw)))
 		appendLine(t, renamed, "another version")
 
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if remoteHas(t, root, bare, oldRel) {
@@ -354,7 +354,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 		// Content this memory no longer has, exactly as my first promote wrote it.
 		matePush(t, mateClone(t, root, bare), oldRel, oldRaw)
 
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if remoteHas(t, root, bare, oldRel) {
@@ -369,7 +369,7 @@ func TestRepromoteRemovesOnlyAnOldNamedCopyItCanAccountFor(t *testing.T) {
 		root, bare, renamed, oldRaw, _ := setup(t)
 		matePush(t, mateClone(t, root, bare), oldRel, asMate(oldRaw))
 
-		if _, err := Promote(renamed, key); err != nil {
+		if _, err := promote(renamed, key); err != nil {
 			t.Fatalf("promote: %v", err)
 		}
 		if !remoteHas(t, root, bare, oldRel) {
@@ -390,14 +390,14 @@ func TestRepromoteAfterRenameLeavesAnUntrackedFileAlone(t *testing.T) {
 	}
 
 	old := writeMem("old-name.md", "first")
-	if _, err := Promote(old, key); err != nil {
+	if _, err := promote(old, key); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	renamed := filepath.Join(filepath.Dir(old), "new-name.md")
 	if err := os.Rename(old, renamed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(renamed, key); err != nil {
+	if _, err := promote(renamed, key); err != nil {
 		t.Fatalf("promote after rename: %v", err)
 	}
 	// The same memory again under its old name, never committed.
@@ -411,7 +411,7 @@ func TestRepromoteAfterRenameLeavesAnUntrackedFileAlone(t *testing.T) {
 	}
 
 	appendLine(t, renamed, "second")
-	if _, err := Promote(renamed, key); err != nil {
+	if _, err := promote(renamed, key); err != nil {
 		t.Fatalf("promote beside an untracked file: %v", err)
 	}
 	if _, err := os.Stat(stray); err != nil {
@@ -436,7 +436,7 @@ func TestTeammatePromoteAfterARenameKeepsOneStoreCopy(t *testing.T) {
 
 	// The teammate's machine: they pulled the memory while it was old-name.md.
 	old := writeMem("old-name.md", "first")
-	if _, err := Promote(old, key); err != nil {
+	if _, err := promote(old, key); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	pulled, err := os.ReadFile(filepath.Join(store, oldRel))
@@ -460,13 +460,13 @@ func TestTeammatePromoteAfterARenameKeepsOneStoreCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendLine(t, mine, "my edit")
-	if _, err := Promote(mine, key); err != nil {
+	if _, err := promote(mine, key); err != nil {
 		t.Fatalf("promote after rename: %v", err)
 	}
 
 	// The teammate pulls (their file keeps its name), edits and promotes.
 	mateTargets := []ProjectTarget{{Key: key, MemoryDir: mateDir}}
-	if res, err := Pull(mateTargets); err != nil || res.Updated != 1 || res.Placed != 0 {
+	if res, err := pull(mateTargets); err != nil || res.Updated != 1 || res.Placed != 0 {
 		t.Fatalf("teammate pull = %+v, err %v; want one update and nothing placed", res, err)
 	}
 	mateCfg := filepath.Join(root, "mate-gitconfig")
@@ -475,7 +475,7 @@ func TestTeammatePromoteAfterARenameKeepsOneStoreCopy(t *testing.T) {
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", mateCfg)
 	appendLine(t, mateFile, "their edit")
-	if _, err := Promote(mateFile, key); err != nil {
+	if _, err := promote(mateFile, key); err != nil {
 		t.Fatalf("teammate promote: %v", err)
 	}
 	if !remoteHas(t, root, bare, oldRel) || remoteHas(t, root, bare, newRel) {
@@ -485,7 +485,7 @@ func TestTeammatePromoteAfterARenameKeepsOneStoreCopy(t *testing.T) {
 
 	// My pull brings their edit into my file, under my name for it.
 	myTargets := []ProjectTarget{{Key: key, MemoryDir: filepath.Dir(mine)}}
-	if res, err := Pull(myTargets); err != nil || res.Updated != 1 || res.Placed != 0 {
+	if res, err := pull(myTargets); err != nil || res.Updated != 1 || res.Placed != 0 {
 		t.Fatalf("my pull = %+v, err %v; want one update and nothing placed", res, err)
 	}
 	got, err := os.ReadFile(mine)
@@ -520,7 +520,7 @@ func TestPromotingACopyGivesItItsOwnID(t *testing.T) {
 		t.Run(map[bool]string{false: "one at a time", true: "both in one batch, copy first"}[batch], func(t *testing.T) {
 			root, bare, writeMem := batchStore(t)
 			orig := writeMem("original.md", "shared")
-			if _, err := Promote(orig, key); err != nil {
+			if _, err := promote(orig, key); err != nil {
 				t.Fatalf("first promote: %v", err)
 			}
 			id := idOf(t, orig)
@@ -535,7 +535,7 @@ func TestPromotingACopyGivesItItsOwnID(t *testing.T) {
 			if batch {
 				_, err = PromoteBatch([]PromoteItem{{Path: dup, Placement: key}, {Path: orig, Placement: key}})
 			} else {
-				_, err = Promote(dup, key)
+				_, err = promote(dup, key)
 			}
 			if err != nil {
 				t.Fatalf("promote of the copy: %v", err)
@@ -564,7 +564,7 @@ func TestPromotingACopyGivesItItsOwnID(t *testing.T) {
 				t.Error("the remote does not hold both memories")
 			}
 			// Promoted again, each keeps the id it has now.
-			if _, err := Promote(dup, key); err != nil {
+			if _, err := promote(dup, key); err != nil {
 				t.Fatalf("second promote of the copy: %v", err)
 			}
 			if got := idOf(t, dup); got != newID {
@@ -582,7 +582,7 @@ func TestPromotingACopyAlreadySharedUnderTheIDKeepsIt(t *testing.T) {
 	const key = "github.com/acme/app"
 	_, _, writeMem := batchStore(t)
 	orig := writeMem("original.md", "shared")
-	if _, err := Promote(orig, key); err != nil {
+	if _, err := promote(orig, key); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	id := idOf(t, orig)
@@ -605,7 +605,7 @@ func TestPromotingACopyAlreadySharedUnderTheIDKeepsIt(t *testing.T) {
 	if err := os.WriteFile(dup, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Promote(dup, key); err != nil {
+	if _, err := promote(dup, key); err != nil {
 		t.Fatalf("promote of the copy shared before: %v", err)
 	}
 	if got := idOf(t, dup); got != id {
@@ -620,7 +620,7 @@ func TestRenamedMemoryBesideANewOneOfTheOldNameKeepsItsID(t *testing.T) {
 	const key = "github.com/acme/app"
 	_, _, writeMem := batchStore(t)
 	a := writeMem("a.md", "shared")
-	if _, err := Promote(a, key); err != nil {
+	if _, err := promote(a, key); err != nil {
 		t.Fatalf("first promote: %v", err)
 	}
 	id := idOf(t, a)
@@ -629,7 +629,7 @@ func TestRenamedMemoryBesideANewOneOfTheOldNameKeepsItsID(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeMem("a.md", "something else")
-	if _, err := Promote(b, key); err != nil {
+	if _, err := promote(b, key); err != nil {
 		t.Fatalf("promote after the rename: %v", err)
 	}
 	if got := idOf(t, b); got != id {

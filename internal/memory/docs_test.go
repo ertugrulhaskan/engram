@@ -86,9 +86,9 @@ func TestDiscoverDocs(t *testing.T) {
 			global = true
 		case d.Kind == DocRules && d.ProjectDir == realProjDir:
 			appRules[d.Provider] = d
-		case d.Kind == DocIndex && d.ProjectName == filepath.Base(realProjDir):
+		case d.Kind == DocIndex && d.Scope == filepath.Base(realProjDir):
 			appIndex = true
-		case d.Kind == DocIndex && d.ProjectName == "gone":
+		case d.Kind == DocIndex && d.Scope == "gone":
 			ghostIndex = true
 		}
 	}
@@ -125,7 +125,7 @@ func TestDiscoverDocs(t *testing.T) {
 
 	// The ghost project's CLAUDE.md must NOT appear (its dir doesn't resolve).
 	for _, d := range docs {
-		if d.Kind == DocRules && d.ProjectName == "gone" {
+		if d.Kind == DocRules && d.Scope == "gone" {
 			t.Errorf("unexpected CLAUDE.md for unresolved project: %+v", d)
 		}
 	}
@@ -343,9 +343,9 @@ func TestDiscoverDocsFindsVendorGlobals(t *testing.T) {
 		if d.Kind != DocRules {
 			t.Errorf("%s kind = %q, want %q", rf.rel, d.Kind, DocRules)
 		}
-		if d.ProjectName != "" || d.ProjectDir != "" || d.MemoryDir != "" {
-			t.Errorf("%s belongs to no project, got name=%q dir=%q mem=%q",
-				rf.rel, d.ProjectName, d.ProjectDir, d.MemoryDir)
+		if d.ProjectDir != "" || d.MemoryDir != "" {
+			t.Errorf("%s belongs to no project, got dir=%q mem=%q",
+				rf.rel, d.ProjectDir, d.MemoryDir)
 		}
 	}
 

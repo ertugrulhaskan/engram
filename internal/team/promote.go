@@ -20,39 +20,36 @@ type PromoteItem struct {
 	Path      string
 	Placement string
 	// CloneDirs are the memory dirs of the other local clones of the project
-	// Placement names (the same remote key, as Pull reads it). A file that one of
-	// them holds under an old name does not make the promote a copy: Pull keeps a
-	// clone in step by id, so a rename may move the store copy. Ignored for
+	// Placement names (the same remote key, as a pull reads it). A file that one
+	// of them holds under an old name does not make the promote a copy: a pull
+	// keeps a clone in step by id, so a rename may move the store copy. Ignored for
 	// "global", which has no clones; empty means every other project counts.
 	CloneDirs []string
 }
 
-// Promote copies a personal memory into the team store and marks it shared. The
-// memory at memPath is stamped with an `engram:` block (a fresh id if it lacks one,
-// scope=team, the given placement, and the promoter's git email); the same stamped
-// content is written into the clone under global/ or projects/<key>/, then committed
-// and pushed. placement is "global" or a normalized project key from ProjectKey.
-// Re-promoting unchanged content is a no-op.
+// PromoteBatch copies personal memories into the team store and marks them
+// shared. Each item's memory is stamped with an `engram:` block (a fresh id if it
+// lacks one, scope=team, the item's placement, and the promoter's git email); the
+// same stamped content is written into the clone under global/ or
+// projects/<key>/, then committed and pushed. A placement is "global" or a
+// normalized project key from ProjectKey. Re-promoting unchanged content is a
+// no-op. A single promote is a one-item batch.
 //
-// All git runs through captured output (no terminal takeover) so Promote is safe to
-// call from inside the TUI. pushed reports whether the commit reached the remote: a
-// non-interactive push that fails (missing creds/remote) is non-fatal — the local
-// commit is kept and pushed=false, leaving the caller to surface a retry hint.
-//
-// This is the one-memory spelling of PromoteBatch, which carries the mechanics.
-func Promote(memPath, placement string) (pushed bool, err error) {
-	return PromoteBatch([]PromoteItem{{Path: memPath, Placement: placement}})
-}
-
-// PromoteBatch promotes several memories as a single unit of history: every item
-// is stamped and written, all of it is staged together, and one commit and one
-// push cover the whole batch. Promoting N memories one at a time would produce N
-// commits and N pushes for what the user performed as one act.
+// The batch is a single unit of history: every item is stamped and written, all
+// of it is staged together, and one commit and one push cover the whole batch.
+// Promoting N memories one at a time would produce N commits and N pushes for
+// what the user performed as one act.
 //
 // Nothing is written until every item has been prepared, so a batch that cannot
 // go through — an unsafe key, an unreadable memory, a filename that collides in
 // the store or against another item — fails with every local file untouched
 // rather than half-applied.
+//
+// All git runs through captured output (no terminal takeover) so PromoteBatch is
+// safe to call from inside the TUI. pushed reports whether the commit reached the
+// remote: a non-interactive push that fails (missing creds/remote) is non-fatal —
+// the local commit is kept and pushed=false, leaving the caller to surface a retry
+// hint.
 func PromoteBatch(items []PromoteItem) (pushed bool, err error) {
 	if len(items) == 0 {
 		return false, fmt.Errorf("nothing to promote")
@@ -277,7 +274,7 @@ func preparePromotion(dir string, it PromoteItem, owner string, store, storePath
 		return p, fmt.Errorf("hashing memory content: %v", err)
 	}
 
-	// Never revert a newer team version. Promote overwrites the store copy and
+	// Never revert a newer team version. A promote overwrites the store copy and
 	// re-stamps the anchor to the local digest, so promoting a copy the team has
 	// moved past silently replaced the teammate's edit and then hid the
 	// divergence from the badges. relationOf is the same direction rule the
@@ -462,7 +459,7 @@ func heldElsewhere(memPath, name, id string, clones []string) (held, known bool)
 // had: what is being promoted, or what the local file was last synced to.
 //
 // It also holds for the leftover of an older rename, which is at neither: a
-// copy that is still exactly what this same person's promote wrote. Promote
+// copy that is still exactly what this same person's promote wrote. A promote
 // stamps two things on every copy it writes, the promoter's email and the
 // digest of the content, so that means the owner is the promoter and the
 // stamped digest still matches the text. The owner alone is not enough. A
